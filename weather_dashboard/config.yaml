@@ -1,0 +1,152 @@
+background: ../static/template.png
+output: dashboard.png
+cache: weather-cache.json
+icons: icons
+fonts:
+  ja:
+  - /usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc
+  - /usr/share/fonts/opentype/noto/NotoSerifCJKjp-Bold.otf
+  - /System/Library/Fonts/ヒラギノ明朝 ProN.ttc
+  en:
+  - /usr/share/fonts/truetype/noto/NotoSerif-Bold.ttf
+  - /usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf
+  - /System/Library/Fonts/Supplemental/Georgia Bold.ttf
+colors:
+  primary: '#142C3C'
+  secondary: '#174D70'
+  warning: '#B83A25'
+sizes:
+  date_ja: 26
+  date_en: 14
+  temperature: 76
+  condition_ja: 22
+  condition_en: 16
+  today_ja: 22
+  today_en: 13
+  weekday_ja: 24
+  weekday_en: 12
+  forecast_temperature: 20
+  rain_ja: 16
+  rain_en: 12
+  footer: 11
+  icon: 64
+  solar_label: 15
+  solar_time: 16
+layout:
+  date_ja:
+  - 410
+  - 32
+  - 620
+  - 59
+  date_en:
+  - 450
+  - 59
+  - 620
+  - 74
+  temperature:
+  - 360
+  - 76
+  - 540
+  - 150
+  condition_ja:
+  - 360
+  - 151
+  - 540
+  - 180
+  condition_en:
+  - 360
+  - 181
+  - 540
+  - 204
+  today_high_ja:
+  - 558
+  - 76
+  - 745
+  - 100
+  today_high_en:
+  - 558
+  - 100
+  - 745
+  - 115
+  today_low_ja:
+  - 558
+  - 116
+  - 745
+  - 140
+  today_low_en:
+  - 558
+  - 140
+  - 745
+  - 155
+  today_rain_ja:
+  - 558
+  - 156
+  - 745
+  - 179
+  today_rain_en:
+  - 558
+  - 179
+  - 745
+  - 194
+  forecast_columns:
+  - - 75
+    - 295
+    - 229
+    - 433
+  - - 232
+    - 295
+    - 397
+    - 433
+  - - 402
+    - 295
+    - 568
+    - 433
+  - - 573
+    - 295
+    - 726
+    - 433
+  forecast_offsets:
+    weekday_ja:
+    - 0
+    - 24
+    weekday_en:
+    - 24
+    - 38
+    icon:
+    - 38
+    - 88
+    temperature:
+    - 88
+    - 112
+    rain_ja:
+    - 112
+    - 130
+    rain_en:
+    - 130
+    - 145
+  footer_ja:
+  - 258
+  - 43
+  - 445
+  - 55
+  footer_en:
+  - 258
+  - 56
+  - 445
+  - 69
+  current_icon:
+  - 195
+  - 70
+  - 355
+  - 210
+  sunrise:
+  - 325
+  - 207
+  - 442
+  - 230
+  sunset:
+  - 443
+  - 207
+  - 560
+  - 230
+stale_after_hours: 3

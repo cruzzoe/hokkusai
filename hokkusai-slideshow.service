@@ -1,0 +1,14 @@
+[Unit]
+Description=Hokkusai Inky slideshow
+After=local-fs.target
+
+[Service]
+Type=simple
+User=cruz
+WorkingDirectory=/home/cruz
+ExecStart=/home/cruz/.virtualenvs/pimoroni/bin/python -u /home/cruz/hokkusai/slideshow.py
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

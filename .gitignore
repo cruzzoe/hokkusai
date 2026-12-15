@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.codex/
+weather_dashboard/dashboard.png
+weather_dashboard/sample-preview.png
+weather_dashboard/weather-cache.json
+weather_dashboard/cron.log*
