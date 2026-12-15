@@ -4,7 +4,7 @@ A Pillow renderer for the supplied landscape template at `static/template.png`. 
 
 ## Setup and use
 
-Install Python 3.9+, Pillow and PyYAML (`python3 -m pip install Pillow PyYAML`), timezone data, Noto Serif CJK JP Bold and Noto Serif Bold. On Debian/Raspberry Pi OS, the font packages are generally `fonts-noto-cjk` and `fonts-noto-core`. Set font paths in `config.yaml` if necessary. Paths in the configuration are relative to the configuration file; command-line sample paths are relative to the working directory.
+Install Python 3.9+ and the rendering dependencies with `python3 -m pip install -r requirements.txt` from the project root. Install timezone data, Noto Serif CJK JP Bold and Noto Serif Bold. On Debian/Raspberry Pi OS, the font packages are generally `fonts-noto-cjk` and `fonts-noto-core`. Set font paths in `config.yaml` if necessary. Paths in the configuration are relative to the configuration file; command-line sample paths are relative to the working directory.
 
 ```sh
 python3 weather_dashboard/dashboard.py
@@ -21,7 +21,7 @@ The bundled JMA weather-code descriptions are based on the [JMA forecast code ta
 
 ## Show on the Inky display
 
-Copy the project (including `static/` and `weather_dashboard/`) to the Raspberry Pi attached to the display. Install Pimoroni's Inky library and Pillow in the Pi's Python environment, and install the Japanese and English fonts listed above. Enable I2C and SPI as described in [Pimoroni's guide](https://learn.pimoroni.com/article/getting-started-with-inky-impression).
+Copy the project (including `static/` and `weather_dashboard/`) to the Raspberry Pi attached to the display. Install the Python dependencies in the Pi's Pimoroni environment with `~/.virtualenvs/pimoroni/bin/python -m pip install -r requirements-pi.txt` from the project root, and install the Japanese and English fonts listed above. Pimoroni's installer also configures the hardware dependencies. Enable I2C and SPI as described in [Pimoroni's guide](https://learn.pimoroni.com/article/getting-started-with-inky-impression).
 
 On the Pi, run:
 

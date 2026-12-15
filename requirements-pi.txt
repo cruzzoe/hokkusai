@@ -1,0 +1,3 @@
+# Raspberry Pi with a connected Pimoroni Inky display.
+-r requirements.txt
+inky>=2.8,<3
