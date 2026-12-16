@@ -304,10 +304,8 @@ def render(config, base, data, now):
         draw_icon(icon, slot('icon'), sizes['icon'])
         text(slot('temperature'), f"{temp(day.get('high'))} / {temp(day.get('low'))}", 'forecast_temperature', 'en')
         text(slot('rain_ja'), '降水 '+rain(day.get('rain')), 'rain_ja', color='secondary')
-        text(slot('rain_en'), 'Rain '+rain(day.get('rain')), 'rain_en', 'en', color='secondary')
     updated = data.get('retrieved_at')
     stamp, stale = update_status(updated, now, config.get('stale_after_hours', 3))
-    put('footer_ja', ('更新古い ' if stale else '更新 ') + stamp, 'footer', color='warning' if stale else 'primary')
     put('footer_en', ('STALE ' if stale else 'Updated ') + stamp, 'footer', 'en', color='warning' if stale else 'primary')
     return Image.alpha_composite(image, overlay).convert('RGB')
 
