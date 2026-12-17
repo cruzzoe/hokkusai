@@ -8,7 +8,6 @@ sources = {
     'partly_cloudy': 'Hokusai-Inspired Radiant Sun and Clouds.png',
     'cloudy': 'Hokusai-Inspired Indigo Cloud Icon.png',
     'rain': 'Japanese Woodblock Raincloud Icon.png',
-    'snow': 'Hokusai-Style Snowfall Over Mount Fuji.png',
 }
 for name, filename in sources.items():
     image = Image.open(root.parent / 'static' / filename).convert('RGBA')
@@ -27,7 +26,7 @@ for name, filename in sources.items():
     image.thumbnail((256, 256), Image.Resampling.LANCZOS)
     image.save(root / 'icons' / (name + '.png'))
 
-# Reuse the extracted woodblock marks for a clear sun and mixed conditions.
+# Reuse the extracted woodblock marks for a clear sun.
 sunny = Image.open(root / 'icons' / 'sunny.png').convert('RGBA')
 sunny.putdata([(r, g, b, a if r > g + 35 and r > b + 55 else 0)
                for r, g, b, a in sunny.getdata()])
@@ -35,17 +34,3 @@ bbox = sunny.getchannel('A').getbbox()
 if bbox:
     sunny.crop(bbox).save(root / 'icons' / 'sunny.png')
 
-for output, left, right in [
-    ('sun_rain', 'sunny', 'rain'),
-    ('cloud_rain', 'cloudy', 'rain'),
-    ('rain_snow', 'rain', 'snow'),
-    ('sun_snow', 'sunny', 'snow'),
-    ('cloud_snow', 'cloudy', 'snow'),
-]:
-    canvas = Image.new('RGBA', (256, 160))
-    for filename, x in [(left, 0), (right, 126)]:
-        with Image.open(root / 'icons' / (filename + '.png')) as source:
-            icon = source.convert('RGBA')
-            icon.thumbnail((130, 150), Image.Resampling.LANCZOS)
-            canvas.alpha_composite(icon, (x + (130 - icon.width)//2, (160 - icon.height)//2))
-    canvas.save(root / 'icons' / (output + '.png'))

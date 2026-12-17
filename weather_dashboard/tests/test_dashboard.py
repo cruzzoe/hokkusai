@@ -219,6 +219,12 @@ class DashboardTests(unittest.TestCase):
         for code, icon in [('102', 'sun_rain_combined'), ('104', 'sun_snow_combined'), ('203', 'cloud_rain_combined'), ('204', 'cloud_snow_combined'), ('304', 'rain_snow_combined'), ('306', 'heavy_rain_ukiyoe'), ('405', 'heavy_snow_ukiyoe'), ('350', 'thunderstorm_ukiyoe'), ('999', None)]:
             self.assertEqual(dashboard.condition(code)[2], icon)
 
+    def test_all_forecast_icons_exist(self):
+        for code in weather_data.JMA_CODES:
+            icon = weather_data.condition(code)[2]
+            if icon:
+                self.assertTrue((BASE / 'icons' / (icon + '.png')).is_file(), (code, icon))
+
     def test_background_follows_forecast_condition(self):
         config = {'background': 'default.png', 'condition_backgrounds': {
             'sunny': 'red-fuji.png', 'partly_cloudy': 'red-fuji.png'}}
