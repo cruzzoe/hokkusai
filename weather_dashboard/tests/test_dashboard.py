@@ -85,6 +85,13 @@ class DashboardTests(unittest.TestCase):
         for code in ('300', '999'):
             self.assertEqual(dashboard.background_for_condition(config, dashboard.condition(code)[2]), 'default.png')
 
+    def test_after_sunset_requires_valid_todays_sunset(self):
+        solar = {'date': '2026-12-15', 'sunset': '2026-12-15T16:30'}
+        self.assertFalse(dashboard.after_sunset(solar, datetime.fromisoformat('2026-12-15T16:29:00+09:00')))
+        self.assertTrue(dashboard.after_sunset(solar, datetime.fromisoformat('2026-12-15T16:30:00+09:00')))
+        self.assertFalse(dashboard.after_sunset(solar, datetime.fromisoformat('2026-12-16T01:00:00+09:00')))
+        self.assertFalse(dashboard.after_sunset({'date': '2026-12-15', 'sunset': 'bad'}, datetime.fromisoformat('2026-12-15T19:00:00+09:00')))
+
     def test_failed_refresh_uses_cached_data(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)

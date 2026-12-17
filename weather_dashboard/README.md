@@ -21,6 +21,8 @@ The bundled JMA weather-code descriptions are based on the [JMA forecast code ta
 
 The background follows today's forecast: sunny and sun-and-cloud forecasts use the Red Fuji template, while other or unknown conditions use the default template. Adjust `condition_backgrounds` in `config.yaml` to change the mapping.
 
+After today's sunset, the main forecast icon changes to a decorative moon and stars; the forecast description and the four daily forecast icons still show the weather forecast. If today's sunset is unavailable, the main forecast icon remains unchanged.
+
 ## Show on the Inky display
 
 Copy the project (including `static/` and `weather_dashboard/`) to the Raspberry Pi attached to the display. Install the Python dependencies in the Pi's Pimoroni environment with `~/.virtualenvs/pimoroni/bin/python -m pip install -r requirements-pi.txt` from the project root, and install the Japanese and English fonts listed above. Pimoroni's installer also configures the hardware dependencies. Enable I2C and SPI as described in [Pimoroni's guide](https://learn.pimoroni.com/article/getting-started-with-inky-impression).

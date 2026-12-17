@@ -219,6 +219,19 @@ def background_for_condition(config, icon):
     return config.get('condition_backgrounds', {}).get(icon, config['background'])
 
 
+def after_sunset(solar, now):
+    if not solar or solar.get('date') != now.date().isoformat():
+        return False
+    try:
+        sunset = datetime.fromisoformat(solar['sunset'])
+        if sunset.tzinfo is None:
+            sunset = sunset.replace(tzinfo=JST)
+        sunset = sunset.astimezone(JST)
+        return sunset.date() == now.date() and now >= sunset
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def render(config, base, data, now):
     def path(name):
         p = Path(name).expanduser()
@@ -267,7 +280,8 @@ def render(config, base, data, now):
             scale = min(width/im.width, height/im.height)
             im = im.resize((max(1, round(im.width*scale)), max(1, round(im.height*scale))), Image.Resampling.LANCZOS)
             overlay.alpha_composite(im, (int((bounds[0]+bounds[2]-im.width)/2), int((bounds[1]+bounds[3]-im.height)/2)))
-    draw_icon(current_icon, boxes['current_icon'])
+    main_icon = 'moon_stars' if after_sunset(data.get('solar'), now) else current_icon
+    draw_icon(main_icon, boxes['current_icon'])
     observed = data.get('temperature')
     if data.get('observation_at'):
         try:
