@@ -215,7 +215,7 @@ class DashboardTests(unittest.TestCase):
         sleep.assert_not_called()
 
     def test_jma_codes_and_unknown(self):
-        for code, icon in [('102', 'sun_rain'), ('203', 'cloud_rain'), ('304', 'rain_snow'), ('306', 'heavy_rain'), ('405', 'heavy_snow'), ('350', 'thunderstorm'), ('999', None)]:
+        for code, icon in [('102', 'sun_rain_combined'), ('104', 'sun_snow_combined'), ('203', 'cloud_rain_combined'), ('204', 'cloud_snow_combined'), ('304', 'rain_snow_combined'), ('306', 'heavy_rain_ukiyoe'), ('405', 'heavy_snow_ukiyoe'), ('350', 'thunderstorm_ukiyoe'), ('999', None)]:
             self.assertEqual(dashboard.condition(code)[2], icon)
 
     def test_background_follows_forecast_condition(self):

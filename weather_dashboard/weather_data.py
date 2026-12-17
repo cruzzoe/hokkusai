@@ -101,23 +101,23 @@ def condition(code):
     if not ja: return ('—', '—', None)
     sun, cloud, rain, snow = (word in ja for word in ('晴', '曇', '雨', '雪'))
     if '雷' in ja:
-        en, icon = 'Thunderstorms possible', 'thunderstorm'
+        en, icon = 'Thunderstorms possible', 'thunderstorm_ukiyoe'
     elif '霧' in ja:
         en, icon = 'Fog', 'fog'
     elif '大雨' in ja:
-        en, icon = 'Heavy rain', 'heavy_rain'
+        en, icon = 'Heavy rain', 'heavy_rain_ukiyoe'
     elif '大雪' in ja or '風雪強' in ja:
-        en, icon = 'Heavy snow', 'heavy_snow'
+        en, icon = 'Heavy snow', 'heavy_snow_ukiyoe'
     elif rain and snow:
-        en, icon = 'Rain and snow', 'rain_snow'
+        en, icon = 'Rain and snow', 'rain_snow_combined'
     elif rain and sun:
-        en, icon = 'Sun and rain', 'sun_rain'
+        en, icon = 'Sun and rain', 'sun_rain_combined'
     elif rain and cloud:
-        en, icon = 'Cloud and rain', 'cloud_rain'
+        en, icon = 'Cloud and rain', 'cloud_rain_combined'
     elif snow and sun:
-        en, icon = 'Sun and snow', 'sun_snow'
+        en, icon = 'Sun and snow', 'sun_snow_combined'
     elif snow and cloud:
-        en, icon = 'Cloud and snow', 'cloud_snow'
+        en, icon = 'Cloud and snow', 'cloud_snow_combined'
     elif rain:
         en, icon = 'Rain', 'rain'
     elif snow:
