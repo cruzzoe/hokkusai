@@ -7,9 +7,18 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 import sys
+import types
+import subprocess
+import yaml
+from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dashboard
+import weather_data
+import display
+import moon_phase
+
+BASE = Path(__file__).resolve().parents[1]
 
 
 def forecast(day, low=None, high=None):
@@ -23,6 +32,107 @@ def forecast(day, low=None, high=None):
 
 
 class DashboardTests(unittest.TestCase):
+    def test_lunar_phases_follow_known_december_2026_dates(self):
+        # Primary phases agree with the US Naval Observatory December 2026 table.
+        for day, expected in [(1, 6), (9, 0), (13, 1), (17, 2), (20, 3), (24, 4), (27, 5), (30, 6)]:
+            with self.subTest(day=day):
+                self.assertEqual(moon_phase.phase_index(date(2026, 12, day)), expected)
+
+    def test_moon_artwork_shows_waxing_and_waning_sides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            frame = Path(directory) / 'frame.png'
+            Image.new('RGBA', (400, 400)).save(frame)
+            new = moon_phase.phase_icon(frame, 0)
+            waxing = moon_phase.phase_icon(frame, 2)
+            full = moon_phase.phase_icon(frame, 4)
+            waning = moon_phase.phase_icon(frame, 6)
+            waxing_crescent = moon_phase.phase_icon(frame, 1)
+            waxing_gibbous = moon_phase.phase_icon(frame, 3)
+            self.assertIsNone(new.getbbox())
+            self.assertEqual(waxing.getpixel((150, 156))[3], 0)
+            self.assertGreater(waxing.getpixel((250, 156))[3], 0)
+            self.assertGreater(full.getpixel((150, 156))[3], 0)
+            self.assertGreater(full.getpixel((250, 156))[3], 0)
+            self.assertGreater(waning.getpixel((150, 156))[3], 0)
+            self.assertEqual(waning.getpixel((250, 156))[3], 0)
+            self.assertEqual(waxing_crescent.getpixel((200, 156))[3], 0)
+            self.assertGreater(waxing_gibbous.getpixel((180, 156))[3], 0)
+    def test_normalize_representative_jma_forecast(self):
+        short = {'timeSeries': [
+            {'timeDefines': ['2026-12-15T00:00:00+09:00', '2026-12-15T06:00:00+09:00'],
+             'areas': [{'area': {'code': '130010'}, 'weatherCodes': ['101', ''], 'pops': ['20', '60']}]},
+            {'timeDefines': ['2026-12-15T00:00:00+09:00', '2026-12-15T09:00:00+09:00'],
+             'areas': [{'area': {'code': '44132'}, 'temps': ['5', '14']}]},
+        ]}
+        weekly = {'timeSeries': [{'timeDefines': ['2026-12-15T00:00:00+09:00', '2026-12-16T00:00:00+09:00'],
+            'areas': [{'area': {'code': '130010'}, 'weatherCodes': ['200', '300'], 'pops': ['10', '80']},
+                      {'area': {'code': '44132'}, 'tempsMax': ['13', '10'], 'tempsMin': ['4', '3']}]}]}
+        days = weather_data.normalize([short, weekly])
+        self.assertEqual({k: days['2026-12-15'][k] for k in ('code', 'rain', 'high', 'low')},
+                         {'code': '101', 'rain': 60, 'high': 14, 'low': 5})
+        self.assertEqual({k: days['2026-12-16'][k] for k in ('code', 'rain', 'high', 'low')},
+                         {'code': '300', 'rain': 80, 'high': 10, 'low': 3})
+
+    def test_full_render_switches_main_icon_at_sunset(self):
+        config = yaml.safe_load((BASE / 'config.yaml').read_text())
+        data = json.loads((BASE / 'sample.json').read_text())
+        # Keep all displayed values and freshness fixed while crossing sunset.
+        with patch('dashboard.after_sunset', return_value=False):
+            day = dashboard.render(config, BASE, data, datetime.fromisoformat('2026-12-15T19:00:00+09:00'))
+        night = dashboard.render(config, BASE, data, datetime.fromisoformat('2026-12-15T19:00:00+09:00'))
+        self.assertEqual(night.size, (800, 480))
+        self.assertEqual(night.mode, 'RGB')
+        self.assertIsNotNone(ImageChops.difference(day, night).getbbox())
+        self.assertIsNone(ImageChops.difference(day.crop((360, 70, 800, 480)), night.crop((360, 70, 800, 480))).getbbox())
+
+    def test_render_logs_missing_icon(self):
+        config = yaml.safe_load((BASE / 'config.yaml').read_text())
+        data = json.loads((BASE / 'sample.json').read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            config['icons'] = directory
+            with self.assertLogs(level='WARNING') as logs:
+                dashboard.render(config, BASE, data, datetime.fromisoformat('2026-12-15T07:00:00+09:00'))
+            self.assertTrue(any('Dashboard icon missing:' in line for line in logs.output))
+
+    def test_render_logs_text_that_cannot_fit(self):
+        config = yaml.safe_load((BASE / 'config.yaml').read_text())
+        data = json.loads((BASE / 'sample.json').read_text())
+        config['layout']['temperature'] = [360, 76, 361, 77]
+        with self.assertLogs(level='WARNING') as logs:
+            dashboard.render(config, BASE, data, datetime.fromisoformat('2026-12-15T07:00:00+09:00'))
+        self.assertTrue(any('Text cannot fit' in line and '12°C' in line for line in logs.output))
+
+    def test_sample_cli_writes_real_png(self):
+        config = yaml.safe_load((BASE / 'config.yaml').read_text())
+        for key in ('background', 'icons'):
+            config[key] = str((BASE / config[key]).resolve())
+        config['condition_backgrounds'] = {k: str((BASE / v).resolve()) for k, v in config['condition_backgrounds'].items()}
+        with tempfile.TemporaryDirectory() as directory:
+            config['output'] = str(Path(directory) / 'output.png')
+            config_path = Path(directory) / 'config.yaml'
+            config_path.write_text(yaml.safe_dump(config))
+            subprocess.run([sys.executable, str(BASE / 'dashboard.py'), '--config', str(config_path),
+                            '--sample', str(BASE / 'sample.json'), '--date', '2026-12-15T07:00:00+09:00'],
+                           check=True, capture_output=True, text=True)
+            with Image.open(config['output']) as image:
+                self.assertEqual((image.format, image.size), ('PNG', (800, 480)))
+
+    def test_display_passes_rendered_image_to_inky(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            Image.new('RGB', (800, 480), 'white').save(base / 'dashboard.png')
+            (base / 'config.yaml').write_text('output: dashboard.png\n')
+            screen = unittest.mock.MagicMock()
+            screen.resolution = (800, 480)
+            inky = types.ModuleType('inky')
+            inky_auto = types.ModuleType('inky.auto')
+            inky_auto.auto = unittest.mock.Mock(return_value=screen)
+            with patch.dict(sys.modules, {'inky': inky, 'inky.auto': inky_auto}), \
+                 patch.object(sys, 'argv', ['display.py', '--config', str(base / 'config.yaml')]):
+                display.main()
+            self.assertEqual(screen.set_image.call_args.args[0].size, (800, 480))
+            screen.show.assert_called_once_with()
+
     def test_retains_same_day_forecast_and_prefers_new_values(self):
         day = date(2026, 12, 15)
         old = {'forecast': forecast(day, 5, 14)}
@@ -47,29 +157,29 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(dashboard.update_status('2026-12-15T20:00:00+09:00', now, 3), ('12/15 20:00', True))
         self.assertEqual(dashboard.update_status(None, now, 3), ('—', True))
 
-    @patch('dashboard.time.sleep')
-    @patch('dashboard.urlopen')
+    @patch('weather_data.time.sleep')
+    @patch('weather_data.urlopen')
     def test_network_retries_and_succeeds(self, opener, sleep):
         response = unittest.mock.MagicMock()
         response.__enter__.return_value.read.return_value = b'ok'
         opener.side_effect = [URLError('offline'), response]
-        self.assertEqual(dashboard.fetch_url('https://example.invalid'), 'ok')
+        self.assertEqual(weather_data.fetch_url('https://example.invalid'), 'ok')
         self.assertEqual(opener.call_count, 2)
         sleep.assert_called_once_with(2)
 
-    @patch('dashboard.time.sleep')
-    @patch('dashboard.urlopen')
+    @patch('weather_data.time.sleep')
+    @patch('weather_data.urlopen')
     def test_network_retries_are_bounded(self, opener, sleep):
         opener.side_effect = URLError('offline')
-        with self.assertRaises(URLError): dashboard.fetch_url('https://example.invalid')
+        with self.assertRaises(URLError): weather_data.fetch_url('https://example.invalid')
         self.assertEqual(opener.call_count, 3)
         self.assertEqual(sleep.call_count, 2)
 
-    @patch('dashboard.time.sleep')
-    @patch('dashboard.urlopen')
+    @patch('weather_data.time.sleep')
+    @patch('weather_data.urlopen')
     def test_client_errors_are_not_retried(self, opener, sleep):
         opener.side_effect = HTTPError('https://example.invalid', 404, 'missing', {}, io.BytesIO())
-        with self.assertRaises(HTTPError): dashboard.fetch_url('https://example.invalid')
+        with self.assertRaises(HTTPError): weather_data.fetch_url('https://example.invalid')
         self.assertEqual(opener.call_count, 1)
         sleep.assert_not_called()
 

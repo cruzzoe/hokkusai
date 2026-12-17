@@ -7,41 +7,17 @@ import logging
 import os
 from pathlib import Path
 import tempfile
-import time
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
-from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
+import moon_phase
 
-JST = ZoneInfo('Asia/Tokyo')
+from weather_data import JST, condition, normalize, number, read_live, retain_today_temperatures
+
 DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
 KANJI = '月火水木金土日'
 MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC']
-URL = 'https://www.jma.go.jp/bosai/'
-JMA_CODES = json.loads(Path(__file__).with_name('jma_codes.json').read_text(encoding='utf-8'))
-
-
-def fetch_url(url):
-    """Retry transient network failures, without retrying ordinary HTTP errors."""
-    for attempt in range(3):
-        try:
-            with urlopen(Request(url, headers={'User-Agent': 'HokusaiWeatherDashboard/1.0'}), timeout=20) as response:
-                return response.read().decode('utf-8')
-        except HTTPError as exc:
-            if (exc.code != 429 and exc.code < 500) or attempt == 2: raise
-        except (URLError, TimeoutError, OSError):
-            if attempt == 2: raise
-        delay = 2 ** (attempt + 1)
-        logging.warning('Weather request failed; retrying in %s seconds', delay)
-        time.sleep(delay)
-
-
-def fetch(path, raw=False):
-    body = fetch_url(URL + path)
-    return body if raw else json.loads(body)
 
 
 def atomic(path, writer):
@@ -58,129 +34,6 @@ def atomic(path, writer):
     finally:
         if name and os.path.exists(name):
             os.unlink(name)
-
-
-def area(series, code):
-    return next((a for a in series.get('areas', []) if a.get('area', {}).get('code') == code), {})
-
-
-def number(value):
-    try:
-        return float(value) if value is not None and value != '' else None
-    except (ValueError, TypeError):
-        return None
-
-
-def normalize(data):
-    """Normalize JMA time series; don't interpret missing values as zero."""
-    days = {}
-    short, weekly = data[0], data[1]
-    for report, is_weekly in [(weekly, True), (short, False)]:
-        for series in report.get('timeSeries', []):
-            regional = area(series, '130010')
-            station = area(series, '44132')
-            for i, time in enumerate(series.get('timeDefines', [])):
-                dt = datetime.fromisoformat(time).astimezone(JST)
-                day = days.setdefault(dt.date().isoformat(), {})
-                def value(src, key):
-                    vals = src.get(key, [])
-                    return vals[i] if i < len(vals) else None
-                code = value(regional, 'weatherCodes')
-                if code: day['code'] = str(code)
-                pop = number(value(regional, 'pops'))
-                if pop is not None:
-                    # Short-range probabilities cover six-hour periods; display the maximum.
-                    if is_weekly: day['rain'] = pop
-                    else: day['rain'] = max(pop, day.get('_short_rain', pop)); day['_short_rain'] = day['rain']
-                for field, key in [('high', 'tempsMax'), ('low', 'tempsMin')]:
-                    val = number(value(station, key))
-                    if val is not None: day[field] = val
-                temp = number(value(station, 'temps'))
-                if temp is not None:
-                    # Short-range temperature timestamps distinguish minimum (00) and maximum (09).
-                    if dt.hour == 0: day['low'] = temp
-                    elif dt.hour == 9: day['high'] = temp
-    return days
-
-
-def retain_today_temperatures(data, previous, today):
-    """Preserve the last forecast high/low for today, never across dates."""
-    date = today.isoformat()
-    retained = {'date': date}
-    if previous:
-        old = previous.get('retained_today') or {}
-        if old.get('date') == date:
-            for key in ('high', 'low'):
-                if number(old.get(key)) is not None: retained[key] = old[key]
-        if 'forecast' in previous:
-            try: previous_day = normalize(previous['forecast']).get(date, {})
-            except (TypeError, ValueError, KeyError, IndexError): previous_day = {}
-            for key, value in previous_day.items():
-                if key in ('high', 'low') and number(value) is not None: retained[key] = value
-    for key, value in normalize(data['forecast']).get(date, {}).items():
-        if key in ('high', 'low') and number(value) is not None: retained[key] = value
-    data['retained_today'] = retained
-
-
-def condition(code):
-    # JMA's full descriptions retain transitions and occasional precipitation.
-    ja = JMA_CODES.get(str(code))
-    if not ja: return ('—', '—', None)
-    sun, cloud, rain, snow = (word in ja for word in ('晴', '曇', '雨', '雪'))
-    if '雷' in ja:
-        en, icon = 'Thunderstorms possible', 'thunderstorm'
-    elif '霧' in ja:
-        en, icon = 'Fog', 'fog'
-    elif '大雨' in ja:
-        en, icon = 'Heavy rain', 'heavy_rain'
-    elif '大雪' in ja or '風雪強' in ja:
-        en, icon = 'Heavy snow', 'heavy_snow'
-    elif rain and snow:
-        en, icon = 'Rain and snow', 'rain_snow'
-    elif rain and sun:
-        en, icon = 'Sun and rain', 'sun_rain'
-    elif rain and cloud:
-        en, icon = 'Cloud and rain', 'cloud_rain'
-    elif snow and sun:
-        en, icon = 'Sun and snow', 'sun_snow'
-    elif snow and cloud:
-        en, icon = 'Cloud and snow', 'cloud_snow'
-    elif rain:
-        en, icon = 'Rain', 'rain'
-    elif snow:
-        en, icon = 'Snow', 'snow'
-    elif sun and cloud:
-        en, icon = 'Sun and cloud', 'partly_cloudy'
-    elif cloud:
-        en, icon = 'Cloudy', 'cloudy'
-    elif sun:
-        en, icon = 'Sunny', 'sunny'
-    else:
-        return ('—', '—', None)
-    return (ja, en, icon)
-
-
-def read_live():
-    forecast = fetch('forecast/data/forecast/130000.json')
-    result = {'retrieved_at': datetime.now(JST).isoformat(), 'forecast': forecast, 'temperature': None}
-    try:
-        latest = datetime.fromisoformat(fetch('amedas/data/latest_time.txt', True)).astimezone(JST)
-        obs = fetch('amedas/data/map/' + latest.strftime('%Y%m%d%H%M%S') + '.json')
-        entry = obs.get('44132', {}).get('temp')
-        if entry and len(entry) > 1 and entry[1] == 0 and datetime.now(JST) - latest < timedelta(hours=2):
-            result['temperature'] = entry[0]
-            result['observation_at'] = latest.isoformat()
-    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
-        logging.warning('AMeDAS observation unavailable: %s', exc)
-    try:
-        url = ('https://api.open-meteo.com/v1/forecast?latitude=35.6466&longitude=139.6532'
-               '&daily=sunrise%2Csunset&forecast_days=1&timezone=Asia%2FTokyo')
-        daily = json.loads(fetch_url(url))['daily']
-        result['solar'] = {'date': daily['time'][0], 'sunrise': daily['sunrise'][0],
-                           'sunset': daily['sunset'][0]}
-    except (OSError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-        logging.warning('Sunrise and sunset unavailable: %s', exc)
-    return result
 
 
 def rounded(n):
@@ -212,7 +65,9 @@ def font_path(candidates, base):
         p = Path(candidate).expanduser()
         if not p.is_absolute(): p = base / p
         if p.is_file(): return str(p)
-    raise FileNotFoundError('No configured font found: ' + ', '.join(candidates))
+    message = 'No configured font found: ' + ', '.join(candidates)
+    logging.error(message)
+    raise FileNotFoundError(message)
 
 
 def background_for_condition(config, icon):
@@ -240,7 +95,11 @@ def render(config, base, data, now):
     today = dict(days.get(now.date().isoformat(), {}))
     ja, en, current_icon = condition(today.get('code'))
     background = background_for_condition(config, current_icon)
-    bg = Image.open(path(background))
+    try:
+        bg = Image.open(path(background))
+    except OSError:
+        logging.exception('Cannot open dashboard background: %s', path(background))
+        raise
     # Keep the original file untouched; resample a working copy to the display size.
     image = bg.convert('RGBA').resize((800, 480), Image.Resampling.LANCZOS)
     overlay = Image.new('RGBA', image.size)
@@ -255,7 +114,10 @@ def render(config, base, data, now):
             l, t, r, b = draw.textbbox((0, 0), content, font=f)
             if r-l <= x1-x0 and b-t <= y1-y0: break
         else:
+            logging.warning('Text cannot fit in %s: %r', box, content)
             return
+        if s < 12 and s < sizes[size]:
+            logging.warning('Text shrunk to %s px to fit %s: %r', s, box, content)
         x = {'left': x0, 'center': (x0+x1-(r-l))/2, 'right': x1-(r-l)}[align]-l
         y = y0+(y1-y0-(b-t))/2-t
         draw.text((round(x), round(y)), content, font=f, fill=colors[color])
@@ -269,19 +131,33 @@ def render(config, base, data, now):
         for key in ('high', 'low'):
             if today.get(key) is None and number(retained.get(key)) is not None:
                 today[key] = retained[key]
-    def draw_icon(icon, bounds, max_size=None):
+    def draw_icon(icon, bounds, max_size=None, image_override=None):
         if not icon: return
         icon_path = path(config['icons']) / (icon+'.png')
-        if not icon_path.exists(): return
-        with Image.open(icon_path) as source:
-            im = source.convert('RGBA')
+        if image_override is None and not icon_path.exists():
+            logging.warning('Dashboard icon missing: %s', icon_path)
+            return
+        if image_override is not None:
+            im = image_override
+        else:
+            with Image.open(icon_path) as source:
+                im = source.convert('RGBA')
+        if im:
             width, height = bounds[2]-bounds[0], bounds[3]-bounds[1]
             if max_size is not None: width, height = min(width, max_size), min(height, max_size)
             scale = min(width/im.width, height/im.height)
             im = im.resize((max(1, round(im.width*scale)), max(1, round(im.height*scale))), Image.Resampling.LANCZOS)
             overlay.alpha_composite(im, (int((bounds[0]+bounds[2]-im.width)/2), int((bounds[1]+bounds[3]-im.height)/2)))
-    main_icon = 'moon_stars' if after_sunset(data.get('solar'), now) else current_icon
-    draw_icon(main_icon, boxes['current_icon'])
+    if after_sunset(data.get('solar'), now):
+        try:
+            frame = path(config['icons']) / 'moon_phase_frame.png'
+            moon = moon_phase.phase_icon(frame, moon_phase.phase_index(now.astimezone(JST).date()))
+            draw_icon('moon_phase_frame', boxes['current_icon'], image_override=moon)
+        except (ImportError, OSError, ValueError, ArithmeticError):
+            logging.exception('Moon phase unavailable; using the default moon icon')
+            draw_icon('moon_stars', boxes['current_icon'])
+    else:
+        draw_icon(current_icon, boxes['current_icon'])
     observed = data.get('temperature')
     if data.get('observation_at'):
         try:

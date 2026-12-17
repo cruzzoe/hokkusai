@@ -21,7 +21,7 @@ The bundled JMA weather-code descriptions are based on the [JMA forecast code ta
 
 The background follows today's forecast: sunny and sun-and-cloud forecasts use the Red Fuji template, while other or unknown conditions use the default template. Adjust `condition_backgrounds` in `config.yaml` to change the mapping.
 
-After today's sunset, the main forecast icon changes to a decorative moon and stars; the forecast description and the four daily forecast icons still show the weather forecast. If today's sunset is unavailable, the main forecast icon remains unchanged.
+After today's sunset, the main forecast icon shows one of eight approximate lunar phases for the Tokyo calendar date, calculated offline with Astral. This represents lunar phase, not whether the Moon is above the horizon or visible through clouds. The forecast description and four daily forecast icons still show the weather forecast. If today's sunset is unavailable, the main forecast icon remains unchanged; if the phase calculation or artwork is unavailable, the generic moon icon is used.
 
 ## Show on the Inky display
 
@@ -42,3 +42,5 @@ Today’s last available JMA forecast high and low are retained in the cache for
 Temporary network failures are retried twice, with 2- and 4-second delays, before cached data is used. Each request has a 20-second timeout. The Pi runs at boot and at :50 hourly with a lock to prevent concurrent display refreshes. The Pi logrotate configuration in `logrotate.conf` keeps four weekly compressed logs; adjust its paths for other installations.
 
 Run the focused tests with `python3 -m unittest discover -s weather_dashboard/tests -v`.
+
+`weather_data.py` handles fetching and interpreting weather data; `dashboard.py` handles caching, layout and image generation, while `display.py` sends the result to the hardware. Missing icons, unavailable backgrounds or fonts, and text that cannot fit or must shrink below 12 pixels are logged for diagnosis.

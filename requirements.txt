@@ -1,5 +1,6 @@
 # Dashboard composition and configuration (Python 3.9+).
 Pillow>=11.1,<12
 PyYAML>=6.0.2,<7
+astral>=3.2,<4
 # Windows normally lacks the system timezone database used by zoneinfo.
 tzdata>=2024.1; sys_platform == "win32"
