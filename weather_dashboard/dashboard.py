@@ -215,11 +215,19 @@ def font_path(candidates, base):
     raise FileNotFoundError('No configured font found: ' + ', '.join(candidates))
 
 
+def background_for_condition(config, icon):
+    return config.get('condition_backgrounds', {}).get(icon, config['background'])
+
+
 def render(config, base, data, now):
     def path(name):
         p = Path(name).expanduser()
         return p if p.is_absolute() else base / p
-    bg = Image.open(path(config['background']))
+    days = normalize(data['forecast']) if 'forecast' in data else data.get('days', {})
+    today = dict(days.get(now.date().isoformat(), {}))
+    ja, en, current_icon = condition(today.get('code'))
+    background = background_for_condition(config, current_icon)
+    bg = Image.open(path(background))
     # Keep the original file untouched; resample a working copy to the display size.
     image = bg.convert('RGBA').resize((800, 480), Image.Resampling.LANCZOS)
     overlay = Image.new('RGBA', image.size)
@@ -243,14 +251,11 @@ def render(config, base, data, now):
     weekday = now.weekday()
     put('date_ja', f'{now.month}月{now.day}日（{KANJI[weekday]}）', 'date_ja', align='right')
     put('date_en', f'{DAYS[weekday]} {now.day:02} {MONTHS[now.month-1]}', 'date_en', 'en', 'right')
-    days = normalize(data['forecast']) if 'forecast' in data else data.get('days', {})
-    today = dict(days.get(now.date().isoformat(), {}))
     retained = data.get('retained_today') or {}
     if retained.get('date') == now.date().isoformat():
         for key in ('high', 'low'):
             if today.get(key) is None and number(retained.get(key)) is not None:
                 today[key] = retained[key]
-    ja, en, current_icon = condition(today.get('code'))
     def draw_icon(icon, bounds, max_size=None):
         if not icon: return
         icon_path = path(config['icons']) / (icon+'.png')

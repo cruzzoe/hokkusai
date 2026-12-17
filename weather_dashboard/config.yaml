@@ -1,4 +1,7 @@
 background: ../static/template.png
+condition_backgrounds:
+  sunny: ../static/red_fuji_template_v3.png
+  partly_cloudy: ../static/red_fuji_template_v3.png
 output: dashboard.png
 cache: weather-cache.json
 icons: icons

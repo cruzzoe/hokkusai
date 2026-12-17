@@ -77,6 +77,14 @@ class DashboardTests(unittest.TestCase):
         for code, icon in [('102', 'sun_rain'), ('203', 'cloud_rain'), ('304', 'rain_snow'), ('306', 'heavy_rain'), ('405', 'heavy_snow'), ('350', 'thunderstorm'), ('999', None)]:
             self.assertEqual(dashboard.condition(code)[2], icon)
 
+    def test_background_follows_forecast_condition(self):
+        config = {'background': 'default.png', 'condition_backgrounds': {
+            'sunny': 'red-fuji.png', 'partly_cloudy': 'red-fuji.png'}}
+        for code in ('100', '101'):
+            self.assertEqual(dashboard.background_for_condition(config, dashboard.condition(code)[2]), 'red-fuji.png')
+        for code in ('300', '999'):
+            self.assertEqual(dashboard.background_for_condition(config, dashboard.condition(code)[2]), 'default.png')
+
     def test_failed_refresh_uses_cached_data(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
