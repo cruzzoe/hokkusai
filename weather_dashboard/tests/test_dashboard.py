@@ -17,6 +17,7 @@ import dashboard
 import weather_data
 import display
 import moon_phase
+import holidays
 
 BASE = Path(__file__).resolve().parents[1]
 
@@ -32,6 +33,36 @@ def forecast(day, low=None, high=None):
 
 
 class DashboardTests(unittest.TestCase):
+    def test_holidays_cache_refresh_and_year_boundary(self):
+        now = datetime.fromisoformat('2026-12-30T07:00:00+09:00')
+        def response(url):
+            year = int(url.rsplit('/', 1)[-1].split('.')[0])
+            return json.dumps({'year': year, 'holidays': [{'date': f'{year}-01-01', 'name': {'ja': '元日'}}]})
+        with tempfile.TemporaryDirectory() as directory, patch('holidays.fetch_url', side_effect=response) as fetch:
+            cache = Path(directory) / 'holidays.json'
+            result = holidays.get_holidays(cache, now, dashboard.atomic)
+            self.assertEqual(result['2027-01-01'], '元日')
+            self.assertEqual(fetch.call_count, 2)
+            holidays.get_holidays(cache, now + timedelta(days=1), dashboard.atomic)
+            self.assertEqual(fetch.call_count, 2)
+            fetch.side_effect = URLError('offline')
+            with self.assertLogs(level='WARNING'):
+                result = holidays.get_holidays(cache, now + timedelta(days=8), dashboard.atomic)
+            self.assertEqual(result['2027-01-01'], '元日')
+
+    def test_holiday_seal_appears_only_on_forecast_holiday(self):
+        config = yaml.safe_load((BASE / 'config.yaml').read_text())
+        data = json.loads((BASE / 'sample.json').read_text())
+        now = datetime.fromisoformat('2026-12-15T07:00:00+09:00')
+        plain = dashboard.render(config, BASE, data, now)
+        data['holidays'] = {'2026-12-16': '祝日'}
+        marked = dashboard.render(config, BASE, data, now)
+        diff = ImageChops.difference(plain, marked).getbbox()
+        self.assertIsNotNone(diff)
+        self.assertGreaterEqual(diff[0], 75)
+        self.assertLessEqual(diff[2], 229)
+        self.assertGreaterEqual(diff[1], 295)
+        self.assertLessEqual(diff[3], 320)
     def test_lunar_phases_follow_known_december_2026_dates(self):
         # Primary phases agree with the US Naval Observatory December 2026 table.
         for day, expected in [(1, 6), (9, 0), (13, 1), (17, 2), (20, 3), (24, 4), (27, 5), (30, 6)]:
@@ -210,9 +241,10 @@ class DashboardTests(unittest.TestCase):
             (base / 'config.yaml').write_text('cache: cache.json\noutput: output.png\n')
             with patch.object(sys, 'argv', ['dashboard.py', '--config', str(base / 'config.yaml')]), \
                  patch('dashboard.read_live', side_effect=URLError('offline')), \
+                 patch('dashboard.holidays.get_holidays', return_value={}), \
                  patch('dashboard.render') as render, patch('dashboard.atomic'):
                 dashboard.main()
-            self.assertEqual(render.call_args.args[2], cached)
+            self.assertEqual(render.call_args.args[2], {**cached, 'holidays': {}})
 
 
 if __name__ == '__main__':

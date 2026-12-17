@@ -4,6 +4,7 @@ condition_backgrounds:
   partly_cloudy: ../static/red_fuji_template_v3.png
 output: dashboard.png
 cache: weather-cache.json
+holiday_cache: holiday-cache.json
 icons: icons
 fonts:
   ja:
@@ -18,6 +19,7 @@ colors:
   primary: '#142C3C'
   secondary: '#174D70'
   warning: '#B83A25'
+  seal_text: '#FFF3D7'
 sizes:
   date_ja: 26
   date_en: 14
@@ -28,6 +30,7 @@ sizes:
   today_en: 13
   weekday_ja: 24
   weekday_en: 15
+  holiday: 13
   forecast_temperature: 22
   rain_ja: 20
   forecast_rain_label: 13

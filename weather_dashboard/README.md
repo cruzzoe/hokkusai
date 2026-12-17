@@ -23,6 +23,8 @@ The background follows today's forecast: sunny and sun-and-cloud forecasts use t
 
 After today's sunset, the main forecast icon shows one of eight approximate lunar phases for the Tokyo calendar date, calculated offline with Astral. This represents lunar phase, not whether the Moon is above the horizon or visible through clouds. The forecast description and four daily forecast icons still show the weather forecast. If today's sunset is unavailable, the main forecast icon remains unchanged; if the phase calculation or artwork is unavailable, the generic moon icon is used.
 
+Forecast dates that are Japanese public holidays carry a vermilion 休日 seal. Holiday dates are fetched from [Japanese Holidays JSON](https://marubox.jp/holidays/) at startup when no recent cache exists, then refreshed after seven days. The next year is fetched when the forecast crosses New Year. If refresh fails, the last cached list remains in use; sample mode only uses holiday dates supplied in the sample file.
+
 ## Show on the Inky display
 
 Copy the project (including `static/` and `weather_dashboard/`) to the Raspberry Pi attached to the display. Install the Python dependencies in the Pi's Pimoroni environment with `~/.virtualenvs/pimoroni/bin/python -m pip install -r requirements-pi.txt` from the project root, and install the Japanese and English fonts listed above. Pimoroni's installer also configures the hardware dependencies. Enable I2C and SPI as described in [Pimoroni's guide](https://learn.pimoroni.com/article/getting-started-with-inky-impression).

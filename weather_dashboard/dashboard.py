@@ -12,6 +12,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from PIL import Image, ImageDraw, ImageFont
 import moon_phase
+import holidays
 
 from weather_data import JST, condition, normalize, number, read_live, retain_today_temperatures
 
@@ -194,6 +195,11 @@ def render(config, base, data, now):
         color = 'warning' if date.weekday() == 6 else 'secondary' if date.weekday() == 5 else 'primary'
         text(slot('weekday_ja'), KANJI[date.weekday()], 'weekday_ja', color=color)
         text(slot('weekday_en'), DAYS[date.weekday()], 'weekday_en', 'en', color=color)
+        if date.isoformat() in data.get('holidays', {}):
+            center = (box[0] + box[2]) / 2
+            seal = [round(center + 32), box[1] + 1, round(center + 67), box[1] + 21]
+            draw.rounded_rectangle(seal, radius=3, fill=colors['warning'])
+            text([seal[0] + 2, seal[1] + 1, seal[2] - 2, seal[3] - 1], '休日', 'holiday', color='seal_text')
         _, _, icon = condition(day.get('code'))
         draw_icon(icon, slot('icon'), sizes['icon'])
         text(slot('temperature'), f"{temp(day.get('high'))} / {temp(day.get('low'))}", 'forecast_temperature', 'en')
@@ -215,6 +221,9 @@ def main():
     config_path = Path(args.config).resolve()
     base = config_path.parent
     config = yaml.safe_load(config_path.read_text(encoding='utf-8'))
+    now = datetime.fromisoformat(args.date) if args.date else datetime.now(JST)
+    if now.tzinfo is None: now = now.replace(tzinfo=JST)
+    now = now.astimezone(JST)
     cache = base / config['cache']
     if args.sample:
         data = json.loads(Path(args.sample).read_text(encoding='utf-8'))
@@ -233,9 +242,8 @@ def main():
             logging.warning('JMA refresh failed: %s', exc)
             if previous is None: raise SystemExit('No cached forecast available; try --sample.') from exc
             data = previous
-    now = datetime.fromisoformat(args.date) if args.date else datetime.now(JST)
-    if now.tzinfo is None: now = now.replace(tzinfo=JST)
-    now = now.astimezone(JST)
+    if not args.sample:
+        data['holidays'] = holidays.get_holidays(base / config.get('holiday_cache', 'holiday-cache.json'), now, atomic)
     output = Path(config['output'])
     if not output.is_absolute(): output = base / output
     image = render(config, base, data, now)
