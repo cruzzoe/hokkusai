@@ -21,12 +21,13 @@ sizes:
   temperature: 76
   condition_ja: 22
   condition_en: 16
-  today_ja: 22
+  today_ja: 21
   today_en: 13
   weekday_ja: 24
-  weekday_en: 12
-  forecast_temperature: 20
-  rain_ja: 16
+  weekday_en: 15
+  forecast_temperature: 22
+  rain_ja: 20
+  forecast_rain_label: 13
   rain_en: 12
   footer: 11
   icon: 64
@@ -61,8 +62,8 @@ layout:
   today_high_ja:
   - 558
   - 76
-  - 745
-  - 100
+  - 785
+  - 110
   today_high_en:
   - 558
   - 100
@@ -70,9 +71,9 @@ layout:
   - 115
   today_low_ja:
   - 558
-  - 116
-  - 745
-  - 140
+  - 111
+  - 785
+  - 145
   today_low_en:
   - 558
   - 140
@@ -80,9 +81,9 @@ layout:
   - 155
   today_rain_ja:
   - 558
-  - 156
-  - 745
-  - 179
+  - 146
+  - 785
+  - 180
   today_rain_en:
   - 558
   - 179
@@ -111,7 +112,7 @@ layout:
     - 24
     weekday_en:
     - 24
-    - 38
+    - 40
     icon:
     - 38
     - 88
@@ -120,7 +121,7 @@ layout:
     - 112
     rain_ja:
     - 112
-    - 130
+    - 134
     rain_en:
     - 130
     - 145
@@ -139,6 +140,11 @@ layout:
   - 70
   - 361
   - 210
+  forecast_rain_label:
+  - 80
+  - 428
+  - 220
+  - 445
   sunrise:
   - 315
   - 207

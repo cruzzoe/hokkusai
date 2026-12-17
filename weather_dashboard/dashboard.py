@@ -289,8 +289,7 @@ def render(config, base, data, now):
         text([middle + 3, y0, x1, y1], value, 'solar_time', 'en', 'left')
     for name, val, label, eng in [('high', temp(today.get('high')), '最高', 'High'), ('low', temp(today.get('low')), '最低', 'Low'), ('rain', rain(today.get('rain')), '降水確率', 'Rain')]:
         col = 'secondary' if name == 'rain' else 'primary'
-        put('today_'+name+'_ja', f'{label} {val}', 'today_ja', color=col)
-        put('today_'+name+'_en', f'{eng} {val}', 'today_en', 'en', color=col)
+        put('today_'+name+'_ja', f'{label} {eng} {val}', 'today_ja', color=col)
     for i, box in enumerate(boxes['forecast_columns']):
         date = now.date()+timedelta(days=i+1)
         day = days.get(date.isoformat(), {})
@@ -303,7 +302,8 @@ def render(config, base, data, now):
         _, _, icon = condition(day.get('code'))
         draw_icon(icon, slot('icon'), sizes['icon'])
         text(slot('temperature'), f"{temp(day.get('high'))} / {temp(day.get('low'))}", 'forecast_temperature', 'en')
-        text(slot('rain_ja'), '降水 '+rain(day.get('rain')), 'rain_ja', color='secondary')
+        text(slot('rain_ja'), rain(day.get('rain')), 'rain_ja', 'en', color='secondary')
+    text(boxes['forecast_rain_label'], '降水 / Rain', 'forecast_rain_label', color='secondary')
     updated = data.get('retrieved_at')
     stamp, stale = update_status(updated, now, config.get('stale_after_hours', 3))
     put('footer_en', ('STALE ' if stale else 'Updated ') + stamp, 'footer', 'en', color='warning' if stale else 'primary')
