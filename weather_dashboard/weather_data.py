@@ -121,7 +121,7 @@ def condition(code):
     elif rain:
         en, icon = 'Rain', 'rain'
     elif snow:
-        en, icon = 'Snow', 'snow'
+        en, icon = 'Snow', 'snow_ukiyoe'
     elif sun and cloud:
         en, icon = 'Sun and cloud', 'partly_cloudy'
     elif cloud:
