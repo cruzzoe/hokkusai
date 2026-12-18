@@ -253,6 +253,25 @@ class DashboardTests(unittest.TestCase):
                 dashboard.main()
             self.assertEqual(render.call_args.args[2], {**cached, 'holidays': {}})
 
+    def test_live_render_time_is_after_forecast_retrieval(self):
+        start = datetime.fromisoformat('2026-12-15T07:00:00+09:00')
+        retrieved = start + timedelta(seconds=5)
+        finished = start + timedelta(seconds=10)
+        data = {'forecast': forecast(start.date()), 'retrieved_at': retrieved.isoformat()}
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'config.yaml'
+            config.write_text('cache: cache.json\noutput: output.png\n')
+            with patch.object(sys, 'argv', ['dashboard.py', '--config', str(config)]), \
+                 patch('dashboard.datetime', wraps=datetime) as clock, \
+                 patch('dashboard.read_live', return_value=data), \
+                 patch('dashboard.holidays.get_holidays', return_value={}), \
+                 patch('dashboard.render') as render, patch('dashboard.atomic'):
+                clock.now.side_effect = [start, retrieved, finished]
+                dashboard.main()
+            render_time = render.call_args.args[3]
+            self.assertEqual(render_time, finished)
+            self.assertFalse(dashboard.update_status(data['retrieved_at'], render_time, 3)[1])
+
 
 if __name__ == '__main__':
     unittest.main()

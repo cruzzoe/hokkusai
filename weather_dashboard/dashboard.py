@@ -244,6 +244,9 @@ def main():
             data = previous
     if not args.sample:
         data['holidays'] = holidays.get_holidays(base / config.get('holiday_cache', 'holiday-cache.json'), now, atomic)
+    if not args.date:
+        # Network requests can take time; compare freshness against render time.
+        now = datetime.now(JST)
     output = Path(config['output'])
     if not output.is_absolute(): output = base / output
     image = render(config, base, data, now)
