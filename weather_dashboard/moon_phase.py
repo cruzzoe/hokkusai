@@ -14,14 +14,13 @@ def phase_index(local_date):
 
 
 def phase_icon(frame_path, index):
-    """Draw a phase-appropriate moon behind the transparent woodblock frame."""
+    """Draw a phase-appropriate moon over the woodblock night sky."""
     with Image.open(frame_path) as source:
         frame = source.convert('RGBA')
     width, height = frame.size
-    icon = Image.new('RGBA', frame.size)
-    draw = ImageDraw.Draw(icon)
-    cx, cy = width * 0.5, height * 0.39
-    radius = min(width, height) * 0.21
+    icon = frame.copy()
+    cx, cy = width * 0.5, height * 0.40
+    radius = min(width, height) * 0.205
     if index:
         # The lunar terminator is an ellipse; its width changes with phase.
         angle = index * math.pi / 4
@@ -36,7 +35,15 @@ def phase_icon(frame_path, index):
             extent = math.sqrt(max(0, 1 - y * y))
             x = (math.cos(angle) if index < 4 else -math.cos(angle)) * extent
             points.append((cx + radius * x, cy + radius * y))
-        draw.polygon(points, fill='#e9b84f')
-        draw.line(points + [points[0]], fill='#173a51', width=max(1, round(width / 400)))
-    icon.alpha_composite(frame)
+        mask = Image.new('L', frame.size)
+        ImageDraw.Draw(mask).polygon(points, fill=255)
+        moon = Image.new('RGBA', frame.size)
+        draw = ImageDraw.Draw(moon)
+        draw.polygon(points, fill='#efe7cd')
+        for x, y, size in [(-.30, -.30, .11), (.28, -.18, .075), (-.13, .24, .09), (.36, .30, .045)]:
+            draw.ellipse((cx + radius * (x - size), cy + radius * (y - size),
+                          cx + radius * (x + size), cy + radius * (y + size)),
+                         outline='#c6c9bc', width=max(1, round(width / 260)))
+        moon.putalpha(mask)
+        icon.alpha_composite(moon)
     return icon

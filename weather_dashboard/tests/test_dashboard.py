@@ -88,6 +88,15 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(waning.getpixel((250, 156))[3], 0)
             self.assertEqual(waxing_crescent.getpixel((200, 156))[3], 0)
             self.assertGreater(waxing_gibbous.getpixel((180, 156))[3], 0)
+
+    def test_moon_phases_are_visible_over_night_sky(self):
+        frame = BASE / 'icons' / 'moon_night_frame.png'
+        new = moon_phase.phase_icon(frame, 0)
+        self.assertIsNone(ImageChops.difference(new, Image.open(frame).convert('RGBA')).getbbox())
+        for index in range(1, 8):
+            moon = moon_phase.phase_icon(frame, index)
+            # RGB comparison avoids the identical alpha channels hiding changes.
+            self.assertIsNotNone(ImageChops.difference(new.convert('RGB'), moon.convert('RGB')).getbbox(), index)
     def test_normalize_representative_jma_forecast(self):
         short = {'timeSeries': [
             {'timeDefines': ['2026-12-15T00:00:00+09:00', '2026-12-15T06:00:00+09:00'],

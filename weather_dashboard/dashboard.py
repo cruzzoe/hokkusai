@@ -151,9 +151,9 @@ def render(config, base, data, now):
             overlay.alpha_composite(im, (int((bounds[0]+bounds[2]-im.width)/2), int((bounds[1]+bounds[3]-im.height)/2)))
     if after_sunset(data.get('solar'), now):
         try:
-            frame = path(config['icons']) / 'moon_phase_frame.png'
+            frame = path(config['icons']) / 'moon_night_frame.png'
             moon = moon_phase.phase_icon(frame, moon_phase.phase_index(now.astimezone(JST).date()))
-            draw_icon('moon_phase_frame', boxes['current_icon'], image_override=moon)
+            draw_icon('moon_night_frame', boxes['current_icon'], image_override=moon)
         except (ImportError, OSError, ValueError, ArithmeticError):
             logging.exception('Moon phase unavailable; using the default moon icon')
             draw_icon('moon_stars', boxes['current_icon'])
