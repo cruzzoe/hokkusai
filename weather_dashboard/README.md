@@ -9,9 +9,9 @@ Use Python 3.9+ with timezone data and Japanese and English fonts. On Raspberry 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 python weather_dashboard/dashboard.py --sample weather_dashboard/sample.json --date 2026-12-15T07:00:00+09:00
-python -m unittest discover -s weather_dashboard/tests -v
+python -m pytest weather_dashboard/tests -v
 ```
 
 Open `weather_dashboard/dashboard.png`. The sample fixes retrieval at 07:00 JST. Change the preview time to 10:00 to see the three-hour stale threshold or 17:00 to see the moon after sunset. Keep the same date.
@@ -51,7 +51,7 @@ The command-line entry point remains `dashboard.py`.
 
 The bundled JMA weather-code descriptions are based on the [JMA forecast code table](https://github.com/shiromatz/Japan-Meteorological-Agency-Weather-Forecast/blob/main/weatherCodes.json). Mixed-condition icons show the types of weather forecast, while the Japanese description preserves the changes or intervals in the forecast. English descriptions are abbreviated. Unknown codes have no icon and show a dash. Use the bundled [icons](icons/) for weather and moon artwork. The renderer composites the layout defined in `config.yaml` over a resized copy of the background.
 
-The background follows today's forecast: sunny and sun-and-cloud forecasts use the Red Fuji template (`static/red_fuji_template_v3.png`), while other or unknown conditions use the default template (`static/template.png`). Adjust `condition_backgrounds` in `config.yaml` to change the mapping.
+Today's JMA description selects the Wave when it includes rain (雨), including mixed forecasts. Sunny days use Red Fuji. Cloudy and partly cloudy days use Pine Fuji, which also covers snow, fog and missing forecasts. The moon replaces only the icon after sunset. The `background_layouts` section in `config.yaml` adjusts the forecast and footer positions for the artwork actually loaded.
 
 After today's sunset, the main forecast icon shows one of eight approximate lunar phases for the Tokyo calendar date, calculated offline with Astral. This represents lunar phase, not whether the Moon is above the horizon or visible through clouds. The forecast description and four daily forecast icons still show the weather forecast. If today's sunset is unavailable, the main forecast icon remains unchanged; if the phase calculation or artwork is unavailable, the generic moon icon is used.
 
@@ -69,13 +69,15 @@ On the Pi, run:
 
 The shell script first runs `dashboard.py`, which saves `dashboard.png`, and only after it succeeds runs `display.py` to load that PNG and refresh the detected Inky display. It chooses `~/.virtualenvs/pimoroni/bin/python` when available, or `python3` otherwise. Set `WEATHER_PYTHON` to select a different interpreter and `WEATHER_CONFIG` for a different config file. Arguments such as `--sample weather_dashboard/sample.json --date 2026-12-15T07:00:00+09:00` are passed to the renderer. You can also run `python3 weather_dashboard/display.py` to show the existing output without fetching weather again. Stop any slideshow that also controls the screen before running the dashboard, otherwise it may overwrite the image or interfere with a refresh.
 
+See the [deployment guide](../README.md#deploy-the-dashboard) for tested updates. Keep the cron lock path in sync with the installer.
+
 ## Schedule refreshes
 
 Check `crontab -l` first to avoid duplicate jobs. The following example assumes the checkout is at `~/hokkusai-weather` and uses Linux `flock` to skip overlapping runs. The wrapper itself has no lock or scheduler.
 
 ```cron
-@reboot flock -n "$HOME/.weather.lock" "$HOME/hokkusai-weather/weather_dashboard/run.sh" >> "$HOME/hokkusai-weather/weather_dashboard/cron.log" 2>&1
-50 * * * * flock -n "$HOME/.weather.lock" "$HOME/hokkusai-weather/weather_dashboard/run.sh" >> "$HOME/hokkusai-weather/weather_dashboard/cron.log" 2>&1
+@reboot flock -n /tmp/hokkusai-weather.lock "$HOME/hokkusai-weather/weather_dashboard/run.sh" >> "$HOME/hokkusai-weather/weather_dashboard/cron.log" 2>&1
+50 * * * * flock -n /tmp/hokkusai-weather.lock "$HOME/hokkusai-weather/weather_dashboard/run.sh" >> "$HOME/hokkusai-weather/weather_dashboard/cron.log" 2>&1
 ```
 
 Adjust the absolute path and account in [logrotate.conf](logrotate.conf) before installing it under `/etc/logrotate.d/`. It keeps four weekly compressed rotations.

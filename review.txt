@@ -8,7 +8,7 @@ slideshow, artwork downloader, dependencies and tests. All 23 existing
 tests passed in a virtual environment with requirements.txt installed.
 
 Run from the project root with the environment active:
-    python -m unittest discover -s weather_dashboard/tests -v
+    python -m pytest weather_dashboard/tests -v
 
 SSH to the display Pi was unavailable. Its installed revision, scheduler,
 hardware behaviour and logs remain unverified. The findings below identify
@@ -171,8 +171,7 @@ removes a network dependency and supports offline moon artwork switching.
 
 Keep urllib if the improved wrapper remains simple. Consider requests
 with a retry adapter if HTTP handling grows. Add Ruff for formatting and
-linting. Keep unittest and consider coverage reporting with coverage.py
-or pytest-cov if adopting pytest. Keep development tools separate from
+linting. The suites now use pytest. Consider pytest-cov for coverage reporting. Keep development tools separate from
 Pi runtime requirements.
 
 5. Optional features

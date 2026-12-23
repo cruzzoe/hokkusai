@@ -3,18 +3,17 @@ import importlib.util
 import io
 import sys
 import tempfile
-import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
 import download_hokusai as downloader
+import pytest
 
 
-class ArtworkTests(unittest.TestCase):
-    def test_slideshow_waits_when_no_usable_images(self):
+class TestArtwork:
+    def test_slideshow_waits_when_no_usable_images(self, caplog):
         screen = Mock()
         spec = importlib.util.spec_from_file_location('slideshow', ROOT / 'slideshow.py')
         slideshow = importlib.util.module_from_spec(spec)
@@ -26,8 +25,9 @@ class ArtworkTests(unittest.TestCase):
                 if damaged:
                     (slideshow.IMAGE_DIR / 'bad.jpg').write_bytes(b'broken')
                 with patch.object(slideshow.time, 'sleep', side_effect=StopIteration) as wait, \
-                     self.assertLogs(level='WARNING'), self.assertRaises(StopIteration):
+                     pytest.raises(StopIteration):
                     slideshow.main()
+                assert ('Could not read' if damaged else 'No images found') in caplog.text
                 wait.assert_called_once_with(slideshow.INTERVAL_SECONDS)
                 screen.show.assert_not_called()
 
@@ -37,9 +37,9 @@ class ArtworkTests(unittest.TestCase):
              patch.object(downloader, 'REQUEST_INTERVAL', 0), \
              patch('urllib.request.urlopen', side_effect=[error, 'success']) as fetch, \
              patch('time.sleep') as sleep:
-            self.assertEqual(downloader.open_with_retry('https://example.invalid'), 'success')
+            assert downloader.open_with_retry('https://example.invalid') == 'success'
         sleep.assert_called_once_with(90)
-        self.assertEqual(fetch.call_count, 2)
+        assert fetch.call_count == 2
 
     def test_interrupted_download_removes_partial_file(self):
         metadata = [{'parse': {'images': ['art.jpg']}},
@@ -55,6 +55,6 @@ class ArtworkTests(unittest.TestCase):
                  patch.object(downloader, 'get_json', side_effect=metadata), \
                  patch.object(downloader, 'open_with_retry', return_value=io.BytesIO()), \
                  patch('shutil.copyfileobj', side_effect=interrupt) as copy:
-                self.assertEqual(downloader.main(), 1)
+                assert downloader.main() == 1
             copy.assert_called_once()
-            self.assertEqual(list(target.parent.iterdir()), [])
+            assert list(target.parent.iterdir()) == []
