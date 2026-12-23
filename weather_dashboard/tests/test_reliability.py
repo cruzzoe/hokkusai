@@ -180,7 +180,7 @@ class ReliabilityTests(unittest.TestCase):
                 image = dashboard.render(config, BASE, data, NOW)
                 self.assertNotIn('Text cannot fit', ' '.join(logs.output))
                 icon = weather_data.condition(code)[2]
-                background = renderer.background_for_condition(config, icon)
+                background = renderer.background_for_condition(config, icon, weather_data.condition(code)[0])
                 with Image.open(BASE / background) as source:
                     reference = source.convert('RGBA').resize(image.size).convert('RGB')
                 diff = ImageChops.difference(image, reference)
@@ -190,6 +190,17 @@ class ReliabilityTests(unittest.TestCase):
     def test_stale_missing_data_footer_uses_warning_color(self):
         config = yaml.safe_load((BASE / 'config.yaml').read_text())
         image = dashboard.render(config, BASE, {}, NOW)
-        footer = image.crop(config['layout']['footer_en'])
+        footer = image.crop(config['background_layouts']['pine_fuji.png']['footer_en'])
         warning = bytes.fromhex(config['colors']['warning'].lstrip('#'))
         self.assertIn(tuple(warning), [color for count, color in footer.getcolors(footer.width * footer.height)])
+
+    def test_wave_only_for_forecasts_with_rain(self):
+        config = yaml.safe_load((BASE / 'config.yaml').read_text())
+        for code, description in weather_data.JMA_CODES.items():
+            icon = weather_data.condition(code)[2]
+            selected = renderer.background_for_condition(config, icon, description)
+            self.assertEqual(selected == '../static/template.png', '雨' in description, code)
+        for code in ('200', '101', '201', '450', '999'):
+            ja, _, icon = weather_data.condition(code)
+            self.assertEqual(renderer.background_for_condition(config, icon, ja), '../static/pine_fuji.png')
+        self.assertEqual(renderer.background_for_condition(config, 'sunny'), '../static/red_fuji_template_v3.png')

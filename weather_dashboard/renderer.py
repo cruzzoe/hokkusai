@@ -32,7 +32,10 @@ def rain(n):
     return rounded(value) + '%' if value is not None and 0 <= value <= 100 else '—'
 
 
-def background_for_condition(config, icon):
+def background_for_condition(config, icon, description=''):
+    # Thunderstorms can accompany either rain or snow in JMA reports.
+    if '雨' in description and config.get('rain_background'):
+        return config['rain_background']
     return config.get('condition_backgrounds', {}).get(icon, config['background'])
 
 
@@ -49,17 +52,18 @@ def after_sunset(solar, now):
         return False
 
 
-def load_background(config, base, current_icon):
-    background = background_for_condition(config, current_icon)
+def load_background(config, base, current_icon, description):
+    background = background_for_condition(config, current_icon, description)
     for candidate in dict.fromkeys((background, config['background'])):
         try:
             with Image.open(resolve_path(base, candidate)) as bg:
                 image = bg.convert('RGBA').resize((800, 480), Image.Resampling.LANCZOS)
             logging.info('Background=%s', resolve_path(base, candidate))
-            return image
+            name = resolve_path(base, candidate).name
+            return image, config.get('background_layouts', {}).get(name, {})
         except OSError as exc:
             logging.warning('Cannot open dashboard background %s: %s', resolve_path(base, candidate), exc)
-    return Image.new('RGBA', (800, 480), '#FFF3D7')
+    return Image.new('RGBA', (800, 480), '#FFF3D7'), {}
 
 
 def draw_icon(overlay, icons, icon, bounds, max_size=None, image_override=None):
@@ -142,7 +146,9 @@ def render(config, base, data, now):
     days = normalize(data['forecast']) if 'forecast' in data else data.get('days', {})
     today = dict(days.get(now.date().isoformat(), {}))
     ja, en, current_icon = condition(today.get('code'))
-    image = load_background(config, base, current_icon)
+    image, overrides = load_background(config, base, current_icon, ja)
+    if overrides:
+        config = {**config, 'layout': {**config['layout'], **overrides}}
     overlay = Image.new('RGBA', image.size)
     draw = ImageDraw.Draw(overlay)
     typography = Typography(draw, config, base)

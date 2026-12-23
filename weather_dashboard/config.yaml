@@ -1,7 +1,17 @@
-background: ../static/template.png
+background: ../static/pine_fuji.png
+rain_background: ../static/template.png
 condition_backgrounds:
   sunny: ../static/red_fuji_template_v3.png
-  partly_cloudy: ../static/red_fuji_template_v3.png
+background_layouts:
+  pine_fuji.png:
+    forecast_columns:
+      - [100, 305, 238, 443]
+      - [246, 305, 405, 443]
+      - [400, 305, 560, 443]
+      - [553, 305, 702, 443]
+    footer_en: [344, 456, 492, 469]
+    current_icon: [206, 70, 350, 210]
+    forecast_rain_label: [80, 438, 220, 455]
 output: dashboard.png
 cache: weather-cache.json
 holiday_cache: holiday-cache.json

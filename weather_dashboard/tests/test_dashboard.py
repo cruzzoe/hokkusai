@@ -64,10 +64,11 @@ class DashboardTests(unittest.TestCase):
         marked = dashboard.render(config, BASE, data, now)
         diff = ImageChops.difference(plain, marked).getbbox()
         self.assertIsNotNone(diff)
-        self.assertGreaterEqual(diff[0], 75)
-        self.assertLessEqual(diff[2], 229)
-        self.assertGreaterEqual(diff[1], 295)
-        self.assertLessEqual(diff[3], 320)
+        left, top, right, _ = config["background_layouts"]["pine_fuji.png"]["forecast_columns"][0]
+        self.assertGreaterEqual(diff[0], left)
+        self.assertLessEqual(diff[2], right)
+        self.assertGreaterEqual(diff[1], top)
+        self.assertLessEqual(diff[3], top + 24)
     def test_lunar_phases_follow_known_december_2026_dates(self):
         # Primary phases agree with the US Naval Observatory December 2026 table.
         for day, expected in [(1, 6), (9, 0), (13, 1), (17, 2), (20, 3), (24, 4), (27, 5), (30, 6)]:
