@@ -1,25 +1,40 @@
 # Hokusai weather dashboard
 
-A Pillow renderer for the supplied landscape template at `static/template.png`. The original 1620 × 971 file is left untouched; a working copy is resampled to exactly 800 × 480 before the transparent weather layer is composited. The layout in `config.yaml` is fitted to this template and can be adjusted there.
+Render a bilingual Tokyo forecast as an 800 × 480 PNG. Only the display step needs Raspberry Pi hardware. Run commands from the repository root unless indicated otherwise.
 
-## Setup and use
+## Offline preview
 
-Install Python 3.9+ and the rendering dependencies with `python3 -m pip install -r requirements.txt` from the project root. Install timezone data, Noto Serif CJK JP Bold and Noto Serif Bold. On Debian/Raspberry Pi OS, the font packages are generally `fonts-noto-cjk` and `fonts-noto-core`. Set font paths in `config.yaml` if necessary. Paths in the configuration are relative to the configuration file; command-line sample paths are relative to the working directory.
+Use Python 3.9+ with timezone data and Japanese and English fonts. On Raspberry Pi OS, install `fonts-noto-cjk`, `fonts-noto-core` and `tzdata`. Check the font candidates in [config.yaml](config.yaml) if rendering fails.
 
 ```sh
-python3 weather_dashboard/dashboard.py
-python3 weather_dashboard/dashboard.py --sample weather_dashboard/sample.json --date 2026-12-15T07:00:00+09:00
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python weather_dashboard/dashboard.py --sample weather_dashboard/sample.json --date 2026-12-15T07:00:00+09:00
+python -m unittest discover -s weather_dashboard/tests -v
 ```
 
-The output defaults to `weather_dashboard/dashboard.png`. Both it and the successful forecast cache are written using a temporary file in the destination directory followed by an atomic rename. Run periodically (for example from cron or systemd) to refresh. `--sample` never changes the live cache. `--date` is intended for offline previews.
+Open `weather_dashboard/dashboard.png`. The sample fixes retrieval at 07:00 JST. Change the preview time to 10:00 to see the three-hour stale threshold or 17:00 to see the moon after sunset. Keep the same date.
+
+**Sample runs overwrite the configured PNG** and leave both live caches untouched. Using `run.sh` also updates the physical screen. For a separate preview, copy the YAML alongside the original, change `output` to `sample-preview.png` and pass `--config weather_dashboard/preview.yaml` to the renderer. Configuration paths resolve relative to the YAML file. Sample paths resolve from the working directory.
+
+## Live rendering
+
+Run `python weather_dashboard/dashboard.py` to fetch live data and save the PNG locally. Omit `--date` for normal operation. It overrides the render clock and by itself still allows live requests and cache writes. Times without an offset are interpreted in Tokyo time.
 
 ## Data and interpretation
 
-Sunrise and sunset come from the [Open-Meteo daily forecast](https://open-meteo.com/en/docs) for central Setagaya in Asia/Tokyo; missing or outdated times are shown as dashes. Forecasts use [JMA Tokyo forecast JSON](https://www.jma.go.jp/bosai/forecast/data/forecast/130000.json): Tokyo regional area 130010 and Tokyo station 44132. This is the forecast for the Tokyo region and a Tokyo reference station, not a Setagaya-specific measurement. Current temperature comes from JMA AMeDAS station 44132, provided the observation is valid and less than two hours old at retrieval. The large icon and description use the JMA Tokyo regional forecast for today, and are labeled as forecasts: they do not represent a current-condition observation. The temperature is a JMA AMeDAS observation. If the forecast condition code is unavailable, no icon is displayed. For six-hour probabilities, the largest available period is displayed; it is not the probability of rain over the entire day. JMA's weekly daily probability is used when short-range values are unavailable. Values omitted by JMA are shown as dashes. No warning is inferred from a weather code. The footer records successful forecast retrieval time, including on cache fallback, rather than render time. The cached forecast can become stale during prolonged outages.
+| Display | Source and interpretation |
+| --- | --- |
+| Forecast | [JMA Tokyo JSON](https://www.jma.go.jp/bosai/forecast/data/forecast/130000.json), regional area 130010 and reference station 44132. The main weather icon and description describe today’s forecast. |
+| Current temperature | JMA AMeDAS station 44132 in Tokyo. The renderer hides observations aged two hours or more and future timestamps. |
+| Daily high and low | Today’s last available forecast values are retained across refreshes for the same Tokyo calendar day. |
+| Rain | Largest available six-hour probability, falling back to JMA’s weekly daily probability. |
+| Sunrise and sunset | Astral calculates both locally for central Setagaya (35.6466° N, 139.6532° E) using the Tokyo render date, even on forecast cache fallback. Sample previews use the times in the sample file. |
 
-The bundled JMA weather-code descriptions are based on the [JMA forecast code table](https://github.com/shiromatz/Japan-Meteorological-Agency-Weather-Forecast/blob/main/weatherCodes.json). Mixed-condition icons show the types of weather forecast, while the Japanese description preserves the changes or intervals in the forecast. English descriptions are abbreviated. Unknown codes have no icon and show a dash. The sun, cloud and rain icons are transparent derivatives of the supplied artwork in `static/`; `prepare_icons.py` recreates them. Other artwork is stored in `icons/`; `make_icons.py` recreates the fog icon. The sample JSON uses date-indexed daily data and a retrieval timestamp and is deliberately fixed for repeatable previews.
+The bundled JMA weather-code descriptions are based on the [JMA forecast code table](https://github.com/shiromatz/Japan-Meteorological-Agency-Weather-Forecast/blob/main/weatherCodes.json). Mixed-condition icons show the types of weather forecast, while the Japanese description preserves the changes or intervals in the forecast. English descriptions are abbreviated. Unknown codes have no icon and show a dash. Use the bundled [icons](icons/) for weather and moon artwork. The renderer composites the layout defined in `config.yaml` over a resized copy of the background.
 
-The background follows today's forecast: sunny and sun-and-cloud forecasts use the Red Fuji template, while other or unknown conditions use the default template. Adjust `condition_backgrounds` in `config.yaml` to change the mapping.
+The background follows today's forecast: sunny and sun-and-cloud forecasts use the Red Fuji template (`static/red_fuji_template_v3.png`), while other or unknown conditions use the default template (`static/template.png`). Adjust `condition_backgrounds` in `config.yaml` to change the mapping.
 
 After today's sunset, the main forecast icon shows one of eight approximate lunar phases for the Tokyo calendar date, calculated offline with Astral. This represents lunar phase, not whether the Moon is above the horizon or visible through clouds. The forecast description and four daily forecast icons still show the weather forecast. If today's sunset is unavailable, the main forecast icon remains unchanged; if the phase calculation or artwork is unavailable, the generic moon icon is used.
 
@@ -35,14 +50,38 @@ On the Pi, run:
 ./weather_dashboard/run.sh
 ```
 
-The shell script first runs `dashboard.py`, which saves `dashboard.png`, and only after it succeeds runs `display.py` to load that PNG and refresh the detected Inky display. It chooses `~/.virtualenvs/pimoroni/bin/python` when available, or `python3` otherwise. Set `WEATHER_PYTHON` to select a different interpreter and `WEATHER_CONFIG` for a different config file. Arguments such as `--sample sample.json --date 2026-12-15T07:00:00+09:00` are passed to the renderer. You can also run `python3 weather_dashboard/display.py` to show the existing output without fetching weather again. Stop any slideshow that also controls the screen before running the dashboard, otherwise it may overwrite the image or interfere with a refresh.
+The shell script first runs `dashboard.py`, which saves `dashboard.png`, and only after it succeeds runs `display.py` to load that PNG and refresh the detected Inky display. It chooses `~/.virtualenvs/pimoroni/bin/python` when available, or `python3` otherwise. Set `WEATHER_PYTHON` to select a different interpreter and `WEATHER_CONFIG` for a different config file. Arguments such as `--sample weather_dashboard/sample.json --date 2026-12-15T07:00:00+09:00` are passed to the renderer. You can also run `python3 weather_dashboard/display.py` to show the existing output without fetching weather again. Stop any slideshow that also controls the screen before running the dashboard, otherwise it may overwrite the image or interfere with a refresh.
 
-## Reliability and tests
+## Schedule refreshes
 
-Today’s last available JMA forecast high and low are retained in the cache for the same Tokyo calendar day, then discarded when the date changes. A successful later forecast replaces retained values. The update label includes the retrieval date and time, and turns vermilion with a stale label after the configured `stale_after_hours` (default 3).
+Check `crontab -l` first to avoid duplicate jobs. The following example assumes the checkout is at `~/hokkusai-weather` and uses Linux `flock` to skip overlapping runs. The wrapper itself has no lock or scheduler.
 
-Temporary network failures are retried twice, with 2- and 4-second delays, before cached data is used. Each request has a 20-second timeout. The Pi runs at boot and at :50 hourly with a lock to prevent concurrent display refreshes. The Pi logrotate configuration in `logrotate.conf` keeps four weekly compressed logs; adjust its paths for other installations.
+```cron
+@reboot flock -n "$HOME/.weather.lock" "$HOME/hokkusai-weather/weather_dashboard/run.sh" >> "$HOME/hokkusai-weather/weather_dashboard/cron.log" 2>&1
+50 * * * * flock -n "$HOME/.weather.lock" "$HOME/hokkusai-weather/weather_dashboard/run.sh" >> "$HOME/hokkusai-weather/weather_dashboard/cron.log" 2>&1
+```
 
-Run the focused tests with `python3 -m unittest discover -s weather_dashboard/tests -v`.
+Adjust the absolute path and account in [logrotate.conf](logrotate.conf) before installing it under `/etc/logrotate.d/`. It keeps four weekly compressed rotations.
 
-`weather_data.py` handles fetching and interpreting weather data; `dashboard.py` handles caching, layout and image generation, while `display.py` sends the result to the hardware. Missing icons, unavailable backgrounds or fonts, and text that cannot fit or must shrink below 12 pixels are logged for diagnosis.
+## Diagnose STALE
+
+The footer shows the forecast’s retrieval time in JST. With the default settings, a forecast retrieved at 07:00 is marked stale starting at 10:00. A future timestamp also triggers the warning. A missing or invalid timestamp produces `STALE —`. The screen keeps its last image between refreshes.
+
+On the display Pi, inspect the existing evidence before triggering another run. Adjust the checkout path to match the scheduled command.
+
+```sh
+cd ~/hokkusai-weather/weather_dashboard
+date
+timedatectl status
+crontab -l
+tail -n 120 cron.log
+python3 -c 'import json; d=json.load(open("weather-cache.json")); print(d.get("retrieved_at"), d.get("observation_at"))'
+grep -nE 'now = datetime.now|image = render' dashboard.py
+```
+
+- **Old timestamp** — Look for `JMA refresh failed`. A fetch, validation or cache write failure can cause reuse of the previous forecast. Without a usable cache the renderer exits and the wrapper skips the display step. Weather requests use a 20-second timeout and retry transient failures, HTTP 429 and server errors after 2 and 4 seconds.
+- **Recent or future timestamp** — Check clock synchronization and the deployed code. Commit `8ef8302` added a fresh clock reading immediately before rendering when no date override is supplied. Earlier versions could compare a new retrieval against the earlier job start time and mark fresh data stale. Check for a scheduled `--date` override too.
+- **Missing temperature, solar times or holidays** — These have separate failure warnings. They can be missing even when the forecast is fresh.
+- **Screen differs from the PNG** — Look for `Displaying` and `Display refresh complete.` Check for a competing slideshow, a skipped job or a display error. The display script requires an 800 × 480 PNG and a matching detected display.
+
+The forecast cache and PNG are each replaced atomically. A newer cache alone cannot confirm that the display refreshed. Check rotated logs if the relevant run has already rolled out of `cron.log`.

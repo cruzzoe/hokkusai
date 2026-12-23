@@ -1,0 +1,201 @@
+Hokkusai code review
+23 December 2026 | Local repository at 64fc031
+
+Scope and evidence
+------------------
+Reviewed the weather dashboard, cache, renderer, display integration,
+slideshow, artwork downloader, dependencies and tests. All 23 existing
+tests passed in a virtual environment with requirements.txt installed.
+
+Run from the project root with the environment active:
+    python -m unittest discover -s weather_dashboard/tests -v
+
+SSH to the display Pi was unavailable. Its installed revision, scheduler,
+hardware behaviour and logs remain unverified. The findings below identify
+possible causes of refresh failures. They do not establish why the display
+showed STALE on 23 December. All proposed changes are still pending.
+
+1. Reliability findings, in priority order
+-----------------------------------------
+
+HIGH | Empty forecasts can replace a good cache
+weather_dashboard/weather_data.py:47 and weather_dashboard/dashboard.py:236
+
+Reproduced normalize([{}, {}]) returning {}. The refresh path treats
+normalization without an exception as successful validation. It can save
+an empty forecast with a fresh retrieval timestamp. Require useful data
+for Tokyo and appropriate forecast dates before replacing the cache.
+Allow individual fields to be missing. Normalize once and pass the result
+to validation, temperature retention and rendering.
+
+HIGH | Unexpected response structures can terminate a refresh
+weather_dashboard/weather_data.py:47,136 and weather_dashboard/dashboard.py:242
+
+Reproduced normalize([None, {}]) raising AttributeError, which bypasses
+the refresh fallback. Validate container types at API and cache boundaries.
+Raise a dedicated WeatherDataError for unexpected external data. Isolate
+optional AMeDAS and solar failures so they cannot discard a good forecast.
+
+HIGH | Logs cannot reliably explain a stale screen
+weather_dashboard/dashboard.py:55,235-252, display.py and run.sh
+
+The default threshold is three hours inclusive. Future timestamps and
+invalid or missing retrieval times also trigger STALE. Commit 8ef8302
+fixed a timing issue by checking the clock again after network requests
+when --date is absent. Verify that the deployed version includes this fix.
+
+Record forecast publication (issued_at), successful download (retrieved_at)
+and rendering (rendered_at) separately. A recent download can contain an
+old forecast. Log the start and end of each run, revision, endpoint,
+attempt, duration, data source, forecast age, freshness reason, selected
+background and display completion. Record transitions into and out of
+STALE. A successful PNG write alone does not confirm a hardware refresh.
+
+MEDIUM | Cache write failure discards a fresh forecast
+weather_dashboard/dashboard.py:235-245
+
+Fetching, validating and persisting the forecast share an exception
+handler. A filesystem error can be reported as a JMA refresh failure and
+cause fallback to older data. Separate persistence errors from acquisition
+errors. Log the write failure and render valid fresh data if possible.
+
+MEDIUM | Slow requests can delay the entire refresh
+weather_dashboard/weather_data.py:16
+
+Three 20-second timeouts plus 2- and 4-second delays can consume about
+66 seconds for one endpoint. This is an example, not a hard upper bound.
+Sequential requests compound the delay. Set an overall refresh deadline,
+shorter budgets for optional services and support Retry-After where useful.
+
+MEDIUM | Invalid numbers can crash rendering
+weather_dashboard/weather_data.py:40 and weather_dashboard/dashboard.py:39
+
+Reproduced temp("NaN") raising ValueError and temp("inf") raising
+decimal.InvalidOperation. Use math.isfinite() after conversion and reject
+rain probabilities outside 0-100%. Display missing values as dashes.
+
+MEDIUM | Missing artwork prevents rendering
+weather_dashboard/dashboard.py:98
+
+If the selected background is missing or unreadable, log it and try the
+default template. If both fail, use a plain paper-coloured background.
+Test both missing files and damaged images.
+
+LOW | Configuration paths are inconsistent
+weather_dashboard/dashboard.py and weather_dashboard/display.py
+
+The display script expands ~ in the output path while the renderer does
+not. Share path resolution and config validation. Resolve relative paths
+against the YAML directory and test custom configurations.
+
+2. Diagnostics and operations
+-----------------------------
+
+Before triggering a new run, preserve the current log and cache evidence.
+On the Pi, confirm the working directory and schedule with crontab -l.
+Check date, timedatectl status, the deployed revision, cron.log and its
+rotations, weather-cache.json and dashboard.png. Compare the retrieval
+timestamp with the footer and the last "Display refresh complete." line.
+Check for --date overrides, skipped jobs and a competing slideshow.
+
+Add --verbose and a read-only --diagnose command covering system time,
+timezone, revision, cache validity, forecast and observation ages, fonts,
+artwork, API availability, disk space and dependency versions. Keep the
+production PNG, caches and display unchanged. Add a status file recording
+the last successful hardware refresh separately from the last fetch.
+
+Consider a systemd oneshot service and timer for boot and hourly updates,
+timeouts, missed runs, overlap prevention and journal logs. Retire the
+equivalent cron jobs when switching. The existing systemd unit is for
+the slideshow only. Proposed diagnostic commands after installation:
+
+    systemctl status hokkusai-weather
+    journalctl -u hokkusai-weather --since today
+
+Add a weather deployment script with a configurable SSH host. Preserve
+runtime caches, synchronize application assets, validate dependencies,
+run offline tests and report the deployed revision. upload_hokusai.sh
+currently targets a fixed address and transfers slideshow JPEGs only.
+
+3. Test backlog
+---------------
+
+High priority
+[x] Empty forecast or missing Tokyo area preserves the last good cache.
+[x] Unexpected JSON types trigger controlled fallback.
+[x] Fresh download with an old publication time is distinguishable.
+[x] Corrupt or structurally invalid cache plus offline network.
+[x] Disk full or permission denied still allows fresh rendering if possible.
+[x] Interrupted atomic write preserves the original file.
+[x] Clock moves backward during refresh.
+
+Medium priority
+[x] Exactly three hours old, future timestamps and threshold overrides.
+[x] AMeDAS quality flag, exactly two hours old and future observations.
+[x] NaN, infinity and out-of-range rain probabilities.
+[x] Missing or malformed solar times and local date rollover.
+[x] Missing condition background, damaged default and unavailable fonts.
+[x] Incorrect Inky resolution and hardware exceptions.
+[ ] Concurrent refresh test added, pending Linux flock verification.
+
+Lower priority
+[x] Empty slideshow directory and damaged images.
+[x] Interrupted artwork downloads and HTTP 429 responses.
+
+Visual regression tests
+Region checks added for icons, negative temperature and stale footer.
+Full reference image comparisons remain open.
+Use fixed dates and fonts with Pillow ImageChops and a small tolerance.
+Keep reference renders for sunny and overcast days, heavy snow, storms,
+full and new moons, holidays, stale and missing data, and negative
+temperatures. Check label clipping, icon visibility and seal placement.
+
+4. Structure and dependencies
+-----------------------------
+
+Gradually narrow dashboard.py to CLI and orchestration. Extract config.py
+for validation, cache.py for persistence, models.py for typed forecasts,
+renderer.py for composition and typography.py for fonts and fitting.
+Keep display.py as the hardware boundary. Split tests by responsibility
+and add representative API fixtures. Expand compressed one-line branches.
+
+Use standard-library dataclasses for DailyForecast and observations.
+Represent dates, condition codes, optional highs/lows and precipitation
+probabilities explicitly. Convert sample and live data to the same model.
+
+Keep Pillow, PyYAML, Inky, zoneinfo and Astral. The strongest dependency
+improvement is to use the existing Astral installation for sunrise and
+sunset at Setagaya (35.6466, 139.6532) in Asia/Tokyo. Compare times with
+Open-Meteo across representative dates before switching. Local calculation
+removes a network dependency and supports offline moon artwork switching.
+
+Keep urllib if the improved wrapper remains simple. Consider requests
+with a retry adapter if HTTP handling grows. Add Ruff for formatting and
+linting. Keep unittest and consider coverage reporting with coverage.py
+or pytest-cov if adopting pytest. Keep development tools separate from
+Pi runtime requirements.
+
+5. Optional features
+--------------------
+
+Prioritize a separate preview output option, preview gallery generator,
+configuration checks, forecast publication age and an early cached-data
+indicator. Consider seasonal or snow backgrounds, sunrise and sunset
+transitions, official JMA warning data, humidity, apparent temperature,
+wind and selectable Japanese, English or bilingual layouts. Preserve
+readability on the 800 x 480 display.
+
+6. Suggested roadmap
+--------------------
+
+Rough engineering estimates from the review, subject to Pi verification.
+
+1. Reliability       3-5 hours   Validate forecasts, protect cache, add tests.
+2. Diagnostics       2-3 hours   Record freshness reasons and refresh history.
+3. Offline operation 1-2 hours   Calculate solar times locally, bound retries.
+4. Maintainability   4-6 hours   Introduce models, extract rendering, add Ruff.
+5. Deployment        2-4 hours   Add service, timer and deployment checks.
+6. Visual testing    3-5 hours   Generate previews and reference image tests.
+
+Start with phases 1-3. First add a regression test proving that an empty
+JMA response cannot replace a valid cached forecast.
