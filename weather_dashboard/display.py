@@ -3,7 +3,7 @@
 import argparse
 import logging
 import time
-import yaml
+from dashboard_config import load_config, resolve_path
 from pathlib import Path
 
 from PIL import Image
@@ -14,11 +14,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default=str(Path(__file__).with_name('config.yaml')))
     args = parser.parse_args()
-    config_path = Path(args.config).resolve()
-    config = yaml.safe_load(config_path.read_text(encoding='utf-8'))
-    image_path = Path(config['output']).expanduser()
-    if not image_path.is_absolute():
-        image_path = config_path.parent / image_path
+    base, config = load_config(args.config)
+    image_path = resolve_path(base, config['output'])
     with Image.open(image_path) as source:
         if source.format != 'PNG' or source.size != (800, 480):
             raise ValueError(f'{image_path} must be an 800 × 480 PNG')

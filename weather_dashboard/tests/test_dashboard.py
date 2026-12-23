@@ -14,6 +14,8 @@ from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dashboard
+import freshness
+import renderer
 import weather_data
 import display
 import moon_phase
@@ -120,7 +122,7 @@ class DashboardTests(unittest.TestCase):
         config = yaml.safe_load((BASE / 'config.yaml').read_text())
         data = json.loads((BASE / 'sample.json').read_text())
         # Keep all displayed values and freshness fixed while crossing sunset.
-        with patch('dashboard.after_sunset', return_value=False):
+        with patch('renderer.after_sunset', return_value=False):
             day = dashboard.render(config, BASE, data, datetime.fromisoformat('2026-12-15T19:00:00+09:00'))
         night = dashboard.render(config, BASE, data, datetime.fromisoformat('2026-12-15T19:00:00+09:00'))
         self.assertEqual(night.size, (800, 480))
@@ -180,10 +182,10 @@ class DashboardTests(unittest.TestCase):
         day = date(2026, 12, 15)
         old = {'forecast': forecast(day, 5, 14)}
         new = {'forecast': forecast(day, high=13)}
-        dashboard.retain_today_temperatures(new, old, day)
+        weather_data.retain_today_temperatures(new, old, day)
         self.assertEqual(new['retained_today'], {'date': str(day), 'low': 5.0, 'high': 13.0})
         newer = {'forecast': forecast(day)}
-        dashboard.retain_today_temperatures(newer, new, day)
+        weather_data.retain_today_temperatures(newer, new, day)
         self.assertEqual(newer['retained_today']['high'], 13.0)
         self.assertEqual(newer['retained_today']['low'], 5.0)
 
@@ -191,14 +193,14 @@ class DashboardTests(unittest.TestCase):
         day = date(2026, 12, 15)
         old = {'forecast': forecast(day, 5, 14), 'retained_today': {'date': str(day), 'high': 14, 'low': 5}}
         new = {'forecast': forecast(day + timedelta(days=1))}
-        dashboard.retain_today_temperatures(new, old, day + timedelta(days=1))
+        weather_data.retain_today_temperatures(new, old, day + timedelta(days=1))
         self.assertEqual(new['retained_today'], {'date': '2026-12-16'})
 
     def test_freshness_includes_date_and_marks_old_or_invalid(self):
         now = datetime.fromisoformat('2026-12-16T01:00:00+09:00')
-        self.assertEqual(dashboard.update_status('2026-12-15T23:00:00+09:00', now, 3), ('12/15 23:00', False))
-        self.assertEqual(dashboard.update_status('2026-12-15T20:00:00+09:00', now, 3), ('12/15 20:00', True))
-        self.assertEqual(dashboard.update_status(None, now, 3), ('—', True))
+        self.assertEqual(freshness.update_status('2026-12-15T23:00:00+09:00', now, 3), ('12/15 23:00', False))
+        self.assertEqual(freshness.update_status('2026-12-15T20:00:00+09:00', now, 3), ('12/15 20:00', True))
+        self.assertEqual(freshness.update_status(None, now, 3), ('—', True))
 
     @patch('weather_data.time.sleep')
     @patch('weather_data.urlopen')
@@ -227,9 +229,9 @@ class DashboardTests(unittest.TestCase):
         sleep.assert_not_called()
 
     def test_jma_codes_and_unknown(self):
-        self.assertEqual(dashboard.condition('400')[2], 'snow_ukiyoe')
+        self.assertEqual(weather_data.condition('400')[2], 'snow_ukiyoe')
         for code, icon in [('102', 'sun_rain_combined'), ('104', 'sun_snow_combined'), ('203', 'cloud_rain_combined'), ('204', 'cloud_snow_combined'), ('304', 'rain_snow_combined'), ('306', 'heavy_rain_ukiyoe'), ('405', 'heavy_snow_ukiyoe'), ('350', 'thunderstorm_ukiyoe'), ('999', None)]:
-            self.assertEqual(dashboard.condition(code)[2], icon)
+            self.assertEqual(weather_data.condition(code)[2], icon)
 
     def test_all_forecast_icons_exist(self):
         for code in weather_data.JMA_CODES:
@@ -241,9 +243,9 @@ class DashboardTests(unittest.TestCase):
         config = {'background': 'default.png', 'condition_backgrounds': {
             'sunny': 'red-fuji.png', 'partly_cloudy': 'red-fuji.png'}}
         for code in ('100', '101'):
-            self.assertEqual(dashboard.background_for_condition(config, dashboard.condition(code)[2]), 'red-fuji.png')
+            self.assertEqual(renderer.background_for_condition(config, weather_data.condition(code)[2]), 'red-fuji.png')
         for code in ('300', '999'):
-            self.assertEqual(dashboard.background_for_condition(config, dashboard.condition(code)[2]), 'default.png')
+            self.assertEqual(renderer.background_for_condition(config, weather_data.condition(code)[2]), 'default.png')
 
     def test_setagaya_solar_times_in_tokyo(self):
         for month, dawn, dusk in [(6, 4, 19), (12, 6, 16)]:
@@ -256,21 +258,21 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(event.date(), day)
                 self.assertEqual(event.hour, hour)
             sunset = datetime.fromisoformat(solar['sunset'])
-            self.assertTrue(dashboard.after_sunset(solar, sunset))
-            self.assertFalse(dashboard.after_sunset(solar, sunset - timedelta(minutes=1)))
+            self.assertTrue(renderer.after_sunset(solar, sunset))
+            self.assertFalse(renderer.after_sunset(solar, sunset - timedelta(minutes=1)))
 
     def test_solar_failure_leaves_weather_icon_available(self):
         with patch('astral.sun.sunrise', side_effect=ValueError('unavailable')), self.assertLogs():
             solar = weather_data.solar_times(date(2026, 12, 15))
         self.assertEqual(solar, {})
-        self.assertFalse(dashboard.after_sunset(solar, datetime.now(weather_data.JST)))
+        self.assertFalse(renderer.after_sunset(solar, datetime.now(weather_data.JST)))
 
     def test_after_sunset_requires_valid_todays_sunset(self):
         solar = {'date': '2026-12-15', 'sunset': '2026-12-15T16:30'}
-        self.assertFalse(dashboard.after_sunset(solar, datetime.fromisoformat('2026-12-15T16:29:00+09:00')))
-        self.assertTrue(dashboard.after_sunset(solar, datetime.fromisoformat('2026-12-15T16:30:00+09:00')))
-        self.assertFalse(dashboard.after_sunset(solar, datetime.fromisoformat('2026-12-16T01:00:00+09:00')))
-        self.assertFalse(dashboard.after_sunset({'date': '2026-12-15', 'sunset': 'bad'}, datetime.fromisoformat('2026-12-15T19:00:00+09:00')))
+        self.assertFalse(renderer.after_sunset(solar, datetime.fromisoformat('2026-12-15T16:29:00+09:00')))
+        self.assertTrue(renderer.after_sunset(solar, datetime.fromisoformat('2026-12-15T16:30:00+09:00')))
+        self.assertFalse(renderer.after_sunset(solar, datetime.fromisoformat('2026-12-16T01:00:00+09:00')))
+        self.assertFalse(renderer.after_sunset({'date': '2026-12-15', 'sunset': 'bad'}, datetime.fromisoformat('2026-12-15T19:00:00+09:00')))
 
     def test_invalid_refresh_preserves_cache_and_logs_stale(self):
         today = datetime.now(weather_data.JST).date()
@@ -328,7 +330,7 @@ class DashboardTests(unittest.TestCase):
             with patch.object(sys, 'argv', ['dashboard.py', '--config', str(config)]), \
                  patch('dashboard.read_live', return_value=data), \
                  patch('dashboard.holidays.get_holidays', return_value={}), \
-                 patch('dashboard.atomic', side_effect=[OSError('disk full'), None]), \
+                 patch('forecast_cache.atomic', side_effect=OSError('disk full')), \
                  patch('dashboard.render') as render, self.assertLogs(level='INFO') as logs:
                 dashboard.main()
             self.assertIs(render.call_args.args[2], data)
@@ -367,7 +369,7 @@ class DashboardTests(unittest.TestCase):
                 dashboard.main()
             render_time = render.call_args.args[3]
             self.assertEqual(render_time, finished)
-            self.assertFalse(dashboard.update_status(data['retrieved_at'], render_time, 3)[1])
+            self.assertFalse(freshness.update_status(data['retrieved_at'], render_time, 3)[1])
 
 
 if __name__ == '__main__':

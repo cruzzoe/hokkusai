@@ -22,6 +22,23 @@ Open `weather_dashboard/dashboard.png`. The sample fixes retrieval at 07:00 JST.
 
 Run `python weather_dashboard/dashboard.py` to fetch live data and save the PNG locally. Omit `--date` for normal operation. It overrides the render clock and by itself still allows live requests and cache writes. Times without an offset are interpreted in Tokyo time.
 
+## Code layout
+
+Keep the Python modules together when copying the dashboard to the Pi.
+The command-line entry point remains `dashboard.py`.
+
+| Module | Responsibility |
+| --- | --- |
+| `dashboard.py` | Choose live, cached or sample data and coordinate rendering |
+| `dashboard_config.py` | Load YAML and resolve paths for the renderer and display |
+| `forecast_cache.py` | Read and validate cached forecasts and write files atomically |
+| `freshness.py` | Calculate the forecast age and status for logging and the footer |
+| `weather_data.py` | Fetch and interpret JMA data and calculate solar times |
+| `renderer.py` | Compose backgrounds, weather icons, forecast columns and footer |
+| `typography.py` | Select fonts, fit text and align labels |
+| `moon_phase.py`, `holidays.py` | Calculate lunar artwork and retrieve holiday dates |
+| `display.py` | Validate the PNG and refresh the Inky display |
+
 ## Data and interpretation
 
 | Display | Source and interpretation |

@@ -16,6 +16,10 @@ from PIL import Image, ImageChops
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
 import dashboard
+from dashboard_config import load_config, resolve_path
+import freshness
+import typography
+import renderer
 import display
 import weather_data
 
@@ -29,6 +33,17 @@ class ReliabilityTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.config = self.root / 'config.yaml'
         self.config.write_text('cache: cache.json\noutput: output.png\n')
+
+    def test_shared_output_paths(self):
+        base, config = load_config(self.config)
+        self.assertEqual(resolve_path(base, config['output']), self.root.resolve() / 'output.png')
+        self.assertEqual(resolve_path(base, '~/preview.png'), Path.home() / 'preview.png')
+        self.assertEqual(resolve_path(base, self.config), self.config)
+
+    def test_config_requires_output(self):
+        self.config.write_text('cache: cache.json')
+        with self.assertRaisesRegex(ValueError, 'output path'):
+            load_config(self.config)
 
     def test_interrupted_atomic_write(self):
         target = self.root / 'cache.json'
@@ -74,7 +89,7 @@ class ReliabilityTests(unittest.TestCase):
         for seconds, threshold, stale in [(10799, 3, False), (10800, 3, True),
                                           (10800, 4, False), (-1, 4, True)]:
             stamp = (NOW - timedelta(seconds=seconds)).isoformat()
-            self.assertEqual(dashboard.update_status(stamp, NOW, threshold)[1], stale)
+            self.assertEqual(freshness.update_status(stamp, NOW, threshold)[1], stale)
 
     def test_observation_age_and_quality(self):
         for seconds, quality, expected in [(7199, 0, 12), (7200, 0, None),
@@ -89,11 +104,11 @@ class ReliabilityTests(unittest.TestCase):
 
     def test_invalid_numbers(self):
         for value in ('NaN', 'inf', '-inf'):
-            self.assertEqual(dashboard.temp(value), '—')
+            self.assertEqual(renderer.temp(value), '—')
         for value in ('NaN', 'inf', -1, 101):
-            self.assertEqual(dashboard.rain(value), '—')
-        self.assertEqual(dashboard.rain(0), '0%')
-        self.assertEqual(dashboard.rain(100), '100%')
+            self.assertEqual(renderer.rain(value), '—')
+        self.assertEqual(renderer.rain(0), '0%')
+        self.assertEqual(renderer.rain(100), '100%')
 
     def test_invalid_period_does_not_hide_valid_rain(self):
         series = {'timeDefines': [NOW.isoformat(), (NOW + timedelta(hours=6)).isoformat()],
@@ -103,10 +118,10 @@ class ReliabilityTests(unittest.TestCase):
 
     def test_solar_rollover(self):
         solar = weather_data.solar_times(NOW.date())
-        self.assertTrue(dashboard.after_sunset(solar, NOW.replace(hour=23)))
-        self.assertFalse(dashboard.after_sunset(solar, NOW.replace(hour=23) + timedelta(hours=1)))
+        self.assertTrue(renderer.after_sunset(solar, NOW.replace(hour=23)))
+        self.assertFalse(renderer.after_sunset(solar, NOW.replace(hour=23) + timedelta(hours=1)))
         for value in (None, {}, {'date': solar['date'], 'sunset': 'invalid'}):
-            self.assertFalse(dashboard.after_sunset(value, NOW))
+            self.assertFalse(renderer.after_sunset(value, NOW))
 
     def test_background_fallbacks(self):
         config = yaml.safe_load((BASE / 'config.yaml').read_text())
@@ -127,7 +142,7 @@ class ReliabilityTests(unittest.TestCase):
 
     def test_unavailable_font(self):
         with self.assertLogs(level='ERROR'), self.assertRaisesRegex(FileNotFoundError, 'missing.ttf'):
-            dashboard.font_path(['missing.ttf'], self.root)
+            typography.font_path(['missing.ttf'], self.root)
 
     def test_display_errors_propagate(self):
         Image.new('RGB', (800, 480)).save(self.root / 'output.png')
@@ -165,7 +180,7 @@ class ReliabilityTests(unittest.TestCase):
                 image = dashboard.render(config, BASE, data, NOW)
                 self.assertNotIn('Text cannot fit', ' '.join(logs.output))
                 icon = weather_data.condition(code)[2]
-                background = dashboard.background_for_condition(config, icon)
+                background = renderer.background_for_condition(config, icon)
                 with Image.open(BASE / background) as source:
                     reference = source.convert('RGBA').resize(image.size).convert('RGB')
                 diff = ImageChops.difference(image, reference)
