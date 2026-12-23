@@ -1,0 +1,16 @@
+[Unit]
+Description=Check Wi-Fi connectivity for the Hokusai display
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+Environment=LC_ALL=C
+EnvironmentFile=/etc/default/hokkusai-wifi
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/hokkusai-wifi.py --profile ${PROFILE} $OPTIONS
+RuntimeDirectory=hokkusai-wifi
+RuntimeDirectoryPreserve=yes
+LogsDirectory=hokkusai-wifi
+TimeoutStartSec=100
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes

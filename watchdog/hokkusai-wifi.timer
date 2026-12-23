@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the Hokusai display Wi-Fi every two minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
