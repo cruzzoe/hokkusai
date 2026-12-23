@@ -1,6 +1,7 @@
 """Fetch and interpret JMA forecasts and related weather observations."""
 import json
 import logging
+import math
 from pathlib import Path
 import time
 from datetime import datetime, timedelta
@@ -16,15 +17,18 @@ JMA_CODES = json.loads(Path(__file__).with_name('jma_codes.json').read_text(enco
 def fetch_url(url):
     """Retry transient network failures, without retrying ordinary HTTP errors."""
     for attempt in range(3):
+        started = time.monotonic()
         try:
             with urlopen(Request(url, headers={'User-Agent': 'HokusaiWeatherDashboard/1.0'}), timeout=20) as response:
-                return response.read().decode('utf-8')
+                body = response.read().decode('utf-8')
+            logging.info('Fetched url=%s attempt=%d elapsed=%.2fs', url, attempt + 1, time.monotonic() - started)
+            return body
         except HTTPError as exc:
             if (exc.code != 429 and exc.code < 500) or attempt == 2: raise
         except (URLError, TimeoutError, OSError):
             if attempt == 2: raise
         delay = 2 ** (attempt + 1)
-        logging.warning('Weather request failed; retrying in %s seconds', delay)
+        logging.warning('Weather request failed url=%s attempt=%d retry_in=%ds', url, attempt + 1, delay)
         time.sleep(delay)
 
 
@@ -39,9 +43,30 @@ def area(series, code):
 
 def number(value):
     try:
-        return float(value) if value is not None and value != '' else None
-    except (ValueError, TypeError):
+        n = float(value)
+        return n if math.isfinite(n) else None
+    except (ValueError, TypeError, OverflowError):
         return None
+
+
+class WeatherDataError(ValueError):
+    """A JMA forecast cannot safely be used by the dashboard."""
+
+
+def validate_forecast(data, today=None):
+    """Require a Tokyo forecast in the display window for new downloads.
+    Older caches may still be useful during an outage.
+    """
+    if not isinstance(data, list) or len(data) < 2:
+        raise WeatherDataError('expected short and weekly JMA reports')
+    try:
+        days = normalize(data)
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError) as exc:
+        raise WeatherDataError(f'invalid JMA forecast structure: {exc}') from exc
+    dates = days if today is None else [
+        (today + timedelta(days=i)).isoformat() for i in range(5)]
+    if not any(days.get(day, {}).get('code') in JMA_CODES for day in dates):
+        raise WeatherDataError('no usable Tokyo weather code for forecast dates')
 
 
 def normalize(data):
@@ -57,11 +82,13 @@ def normalize(data):
                 day = days.setdefault(dt.date().isoformat(), {})
                 def value(src, key):
                     vals = src.get(key, [])
+                    if not isinstance(vals, list):
+                        raise WeatherDataError(f'expected array for {key}')
                     return vals[i] if i < len(vals) else None
                 code = value(regional, 'weatherCodes')
                 if code: day['code'] = str(code)
                 pop = number(value(regional, 'pops'))
-                if pop is not None:
+                if pop is not None and 0 <= pop <= 100:
                     # Short-range probabilities cover six-hour periods; display the maximum.
                     if is_weekly: day['rain'] = pop
                     else: day['rain'] = max(pop, day.get('_short_rain', pop)); day['_short_rain'] = day['rain']
@@ -139,20 +166,27 @@ def read_live():
     try:
         latest = datetime.fromisoformat(fetch('amedas/data/latest_time.txt', True)).astimezone(JST)
         obs = fetch('amedas/data/map/' + latest.strftime('%Y%m%d%H%M%S') + '.json')
-        entry = obs.get('44132', {}).get('temp')
-        if entry and len(entry) > 1 and entry[1] == 0 and datetime.now(JST) - latest < timedelta(hours=2):
-            result['temperature'] = entry[0]
+        entry = obs['44132']['temp']
+        if isinstance(entry, list) and len(entry) > 1 and entry[1] == 0 and timedelta(0) <= datetime.now(JST) - latest < timedelta(hours=2):
+            result['temperature'] = number(entry[0])
             result['observation_at'] = latest.isoformat()
-    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError) as exc:
         logging.warning('AMeDAS observation unavailable: %s', exc)
-    try:
-        url = ('https://api.open-meteo.com/v1/forecast?latitude=35.6466&longitude=139.6532'
-               '&daily=sunrise%2Csunset&forecast_days=1&timezone=Asia%2FTokyo')
-        daily = json.loads(fetch_url(url))['daily']
-        result['solar'] = {'date': daily['time'][0], 'sunrise': daily['sunrise'][0],
-                           'sunset': daily['sunset'][0]}
-    except (OSError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-        logging.warning('Sunrise and sunset unavailable: %s', exc)
     return result
 
 
+def solar_times(day):
+    """Calculate central Setagaya sunrise and sunset for a Tokyo date."""
+    try:
+        from astral import Observer
+        from astral.sun import sunrise, sunset
+
+        observer = Observer(latitude=35.6466, longitude=139.6532)
+        return {
+            'date': day.isoformat(),
+            'sunrise': sunrise(observer, day, tzinfo=JST).isoformat(timespec='minutes'),
+            'sunset': sunset(observer, day, tzinfo=JST).isoformat(timespec='minutes'),
+        }
+    except (ImportError, ValueError, ArithmeticError) as exc:
+        logging.warning('Sunrise and sunset unavailable: %s', exc)
+        return {}

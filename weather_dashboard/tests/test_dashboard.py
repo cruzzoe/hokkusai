@@ -28,7 +28,10 @@ def forecast(day, low=None, high=None):
         if value is not None:
             stamps.append(f'{day}T{hour:02}:00:00+09:00')
             temps.append(str(value))
-    return [{'timeSeries': [{'timeDefines': stamps, 'areas': [
+    return [{'timeSeries': [
+        {'timeDefines': [f'{day}T00:00:00+09:00'], 'areas': [
+            {'area': {'code': '130010'}, 'weatherCodes': ['100']}]},
+        {'timeDefines': stamps, 'areas': [
         {'area': {'code': '44132'}, 'temps': temps}]}]}, {'timeSeries': []}]
 
 
@@ -242,12 +245,95 @@ class DashboardTests(unittest.TestCase):
         for code in ('300', '999'):
             self.assertEqual(dashboard.background_for_condition(config, dashboard.condition(code)[2]), 'default.png')
 
+    def test_setagaya_solar_times_in_tokyo(self):
+        for month, dawn, dusk in [(6, 4, 19), (12, 6, 16)]:
+            day = date(2026, month, 21)
+            solar = weather_data.solar_times(day)
+            self.assertEqual(solar['date'], day.isoformat())
+            for key, hour in [('sunrise', dawn), ('sunset', dusk)]:
+                event = datetime.fromisoformat(solar[key])
+                self.assertEqual(event.utcoffset(), timedelta(hours=9))
+                self.assertEqual(event.date(), day)
+                self.assertEqual(event.hour, hour)
+            sunset = datetime.fromisoformat(solar['sunset'])
+            self.assertTrue(dashboard.after_sunset(solar, sunset))
+            self.assertFalse(dashboard.after_sunset(solar, sunset - timedelta(minutes=1)))
+
+    def test_solar_failure_leaves_weather_icon_available(self):
+        with patch('astral.sun.sunrise', side_effect=ValueError('unavailable')), self.assertLogs():
+            solar = weather_data.solar_times(date(2026, 12, 15))
+        self.assertEqual(solar, {})
+        self.assertFalse(dashboard.after_sunset(solar, datetime.now(weather_data.JST)))
+
     def test_after_sunset_requires_valid_todays_sunset(self):
         solar = {'date': '2026-12-15', 'sunset': '2026-12-15T16:30'}
         self.assertFalse(dashboard.after_sunset(solar, datetime.fromisoformat('2026-12-15T16:29:00+09:00')))
         self.assertTrue(dashboard.after_sunset(solar, datetime.fromisoformat('2026-12-15T16:30:00+09:00')))
         self.assertFalse(dashboard.after_sunset(solar, datetime.fromisoformat('2026-12-16T01:00:00+09:00')))
         self.assertFalse(dashboard.after_sunset({'date': '2026-12-15', 'sunset': 'bad'}, datetime.fromisoformat('2026-12-15T19:00:00+09:00')))
+
+    def test_invalid_refresh_preserves_cache_and_logs_stale(self):
+        today = datetime.now(weather_data.JST).date()
+        wrong_area = forecast(today)
+        wrong_area[0]['timeSeries'][0]['areas'][0]['area']['code'] = '999999'
+        cached = {'forecast': forecast(today), 'retrieved_at': '2026-12-15T07:00:00+09:00'}
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            cache = base / 'cache.json'
+            cache.write_text(json.dumps(cached))
+            config = base / 'config.yaml'
+            config.write_text('cache: cache.json\noutput: output.png\n')
+            for payload in ([{}, {}], [None, {}], wrong_area, forecast(today - timedelta(days=1))):
+                with self.subTest(payload=payload), patch.object(sys, 'argv', [
+                        'dashboard.py', '--config', str(config), '--date', '2026-12-15T10:00:00+09:00']), \
+                     patch('dashboard.read_live', return_value={'forecast': payload}), \
+                     patch('dashboard.holidays.get_holidays', return_value={}), \
+                     patch('dashboard.render', return_value=Image.new('RGB', (800, 480))) as render, \
+                     self.assertLogs(level='INFO') as logs:
+                    dashboard.main()
+                    self.assertEqual(cache.read_text(), json.dumps(cached))
+                    self.assertEqual(render.call_args.args[2]['forecast'], cached['forecast'])
+                    self.assertIn('source=cache status=STALE reason=expired', ' '.join(logs.output))
+
+    def test_bad_cache_and_network_failure_preserve_png(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            config = base / 'config.yaml'
+            config.write_text('cache: cache.json\noutput: output.png\n')
+            (base / 'cache.json').write_text('{"forecast": [null, {}]}')
+            output = base / 'output.png'
+            output.write_bytes(b'previous')
+            with patch.object(sys, 'argv', ['dashboard.py', '--config', str(config)]), \
+                 patch('dashboard.read_live', side_effect=URLError('offline')), \
+                 self.assertRaisesRegex(SystemExit, 'No cached forecast'):
+                dashboard.main()
+            self.assertEqual(output.read_bytes(), b'previous')
+
+    def test_optional_bad_responses_do_not_lose_forecast(self):
+        payload = forecast(date(2026, 12, 15))
+        with patch('weather_data.fetch', side_effect=[payload, '2026-12-15T07:00:00+09:00', None]), \
+             patch('weather_data.fetch_url') as request:
+            result = weather_data.read_live()
+            request.assert_not_called()
+        self.assertEqual(result['forecast'], payload)
+        self.assertIsNone(result['temperature'])
+        self.assertNotIn('solar', result)
+
+    def test_cache_write_error_keeps_live_data(self):
+        now = datetime.now(weather_data.JST)
+        data = {'retrieved_at': now.isoformat(), 'forecast': forecast(now.date())}
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'config.yaml'
+            config.write_text('cache: cache.json\noutput: output.png\n')
+            with patch.object(sys, 'argv', ['dashboard.py', '--config', str(config)]), \
+                 patch('dashboard.read_live', return_value=data), \
+                 patch('dashboard.holidays.get_holidays', return_value={}), \
+                 patch('dashboard.atomic', side_effect=[OSError('disk full'), None]), \
+                 patch('dashboard.render') as render, self.assertLogs(level='INFO') as logs:
+                dashboard.main()
+            self.assertIs(render.call_args.args[2], data)
+            self.assertIn('source=live status=Updated', ' '.join(logs.output))
+            self.assertIn('disk full', ' '.join(logs.output))
 
     def test_failed_refresh_uses_cached_data(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -260,7 +346,9 @@ class DashboardTests(unittest.TestCase):
                  patch('dashboard.holidays.get_holidays', return_value={}), \
                  patch('dashboard.render') as render, patch('dashboard.atomic'):
                 dashboard.main()
-            self.assertEqual(render.call_args.args[2], {**cached, 'holidays': {}})
+            rendered = render.call_args.args[2]
+            day = render.call_args.args[3].date()
+            self.assertEqual(rendered, {**cached, 'holidays': {}, 'solar': weather_data.solar_times(day)})
 
     def test_live_render_time_is_after_forecast_retrieval(self):
         start = datetime.fromisoformat('2026-12-15T07:00:00+09:00')

@@ -4,6 +4,7 @@ import argparse
 import json
 import yaml
 import logging
+import time
 import os
 from pathlib import Path
 import tempfile
@@ -14,7 +15,10 @@ from PIL import Image, ImageDraw, ImageFont
 import moon_phase
 import holidays
 
-from weather_data import JST, condition, normalize, number, read_live, retain_today_temperatures
+from weather_data import (
+    JST, condition, normalize, number, read_live, retain_today_temperatures,
+    solar_times, validate_forecast,
+)
 
 DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
 KANJI = '月火水木金土日'
@@ -48,17 +52,27 @@ def temp(n):
 
 
 def rain(n):
-    s = rounded(n)
-    return s if s == '—' else s + '%'
+    value = number(n)
+    return rounded(value) + '%' if value is not None and 0 <= value <= 100 else '—'
 
 
-def update_status(updated, now, stale_after_hours):
+def freshness(updated, now, stale_after_hours):
     try:
         updated_at = datetime.fromisoformat(updated).astimezone(JST)
         age = now - updated_at
-        return updated_at.strftime('%m/%d %H:%M'), age < timedelta(0) or age >= timedelta(hours=stale_after_hours)
-    except (ValueError, TypeError):
-        return '—', True
+        reason = 'fresh'
+        if age < timedelta(0):
+            reason = 'future_timestamp'
+        elif age >= timedelta(hours=stale_after_hours):
+            reason = 'expired'
+        return updated_at.strftime('%m/%d %H:%M'), reason, age
+    except (ValueError, TypeError, OverflowError):
+        return '—', 'invalid_timestamp', None
+
+
+def update_status(updated, now, stale_after_hours):
+    stamp, reason, _ = freshness(updated, now, stale_after_hours)
+    return stamp, reason != 'fresh'
 
 
 def font_path(candidates, base):
@@ -96,13 +110,16 @@ def render(config, base, data, now):
     today = dict(days.get(now.date().isoformat(), {}))
     ja, en, current_icon = condition(today.get('code'))
     background = background_for_condition(config, current_icon)
-    try:
-        bg = Image.open(path(background))
-    except OSError:
-        logging.exception('Cannot open dashboard background: %s', path(background))
-        raise
-    # Keep the original file untouched; resample a working copy to the display size.
-    image = bg.convert('RGBA').resize((800, 480), Image.Resampling.LANCZOS)
+    for candidate in dict.fromkeys((background, config['background'])):
+        try:
+            with Image.open(path(candidate)) as bg:
+                image = bg.convert('RGBA').resize((800, 480), Image.Resampling.LANCZOS)
+            logging.info('Background=%s', path(candidate))
+            break
+        except OSError as exc:
+            logging.warning('Cannot open dashboard background %s: %s', path(candidate), exc)
+    else:
+        image = Image.new('RGBA', (800, 480), '#FFF3D7')
     overlay = Image.new('RGBA', image.size)
     draw = ImageDraw.Draw(overlay)
     fonts = {k: font_path(v, base) for k, v in config['fonts'].items()}
@@ -212,12 +229,15 @@ def render(config, base, data, now):
 
 
 def main():
-    logging.basicConfig(level=logging.WARNING, format='%(asctime)s %(levelname)s %(message)s')
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default=str(Path(__file__).with_name('config.yaml')))
     parser.add_argument('--sample', help='Read normalized sample JSON instead of fetching JMA')
     parser.add_argument('--date', help='Override display date/time (ISO 8601, for offline development)')
     args = parser.parse_args()
+    started = time.monotonic()
+    logging.info('Refresh started')
+    source = 'sample' if args.sample else 'live'
     config_path = Path(args.config).resolve()
     base = config_path.parent
     config = yaml.safe_load(config_path.read_text(encoding='utf-8'))
@@ -230,27 +250,49 @@ def main():
     else:
         previous = None
         if cache.exists():
-            try: previous = json.loads(cache.read_text(encoding='utf-8'))
-            except (OSError, ValueError): logging.warning('Could not read existing forecast cache')
+            try:
+                cached = json.loads(cache.read_text(encoding='utf-8'))
+                validate_forecast(cached['forecast'])
+                if not isinstance(cached.get('retained_today', {}), dict):
+                    cached.pop('retained_today')
+                previous = cached
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                logging.warning('Could not read existing forecast cache: %s', exc)
         try:
             data = read_live()
-            # Validate the forecast before replacing the last successful cache.
-            normalize(data['forecast'])
-            retain_today_temperatures(data, previous, datetime.now(JST).date())
-            atomic(cache, lambda f: f.write(json.dumps(data, ensure_ascii=False).encode('utf-8')))
-        except (OSError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+            today = datetime.now(JST).date()
+            validate_forecast(data['forecast'], today)
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
             logging.warning('JMA refresh failed: %s', exc)
-            if previous is None: raise SystemExit('No cached forecast available; try --sample.') from exc
+            if previous is None:
+                raise SystemExit('No cached forecast available; try --sample.') from exc
             data = previous
+            source = 'cache'
+        else:
+            retain_today_temperatures(data, previous, today)
+            try:
+                atomic(cache, lambda f: f.write(json.dumps(data, ensure_ascii=False).encode('utf-8')))
+            except OSError as exc:
+                logging.warning('Could not persist fresh forecast: %s', exc)
     if not args.sample:
         data['holidays'] = holidays.get_holidays(base / config.get('holiday_cache', 'holiday-cache.json'), now, atomic)
     if not args.date:
         # Network requests can take time; compare freshness against render time.
         now = datetime.now(JST)
+    if not args.sample:
+        # A cached forecast can cross midnight. Always use the render date.
+        data['solar'] = solar_times(now.date())
+    updated = data.get('retrieved_at')
+    _, reason, age = freshness(updated, now, config.get('stale_after_hours', 3))
+    issued = data['forecast'][0].get('reportDatetime') if 'forecast' in data else None
+    logging.log(logging.INFO if reason == 'fresh' else logging.WARNING,
+                'Forecast source=%s status=%s reason=%s issued_at=%s retrieved_at=%s age=%s render_time=%s',
+                source, 'Updated' if reason == 'fresh' else 'STALE', reason, issued, updated, age, now.isoformat())
     output = Path(config['output'])
     if not output.is_absolute(): output = base / output
     image = render(config, base, data, now)
     atomic(output, lambda f: image.save(f, format='PNG'))
+    logging.info('PNG saved path=%s elapsed=%.2fs', output, time.monotonic() - started)
     print(output)
 
 if __name__ == '__main__':

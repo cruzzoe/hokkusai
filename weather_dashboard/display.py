@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Display the PNG written by dashboard.py on an attached Inky Impression."""
 import argparse
+import logging
+import time
 import yaml
 from pathlib import Path
 
@@ -8,6 +10,7 @@ from PIL import Image
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default=str(Path(__file__).with_name('config.yaml')))
     args = parser.parse_args()
@@ -30,10 +33,11 @@ def main():
         raise RuntimeError('No Inky display detected')
     if tuple(display.resolution) != image.size:
         raise ValueError(f'Display resolution {display.resolution} does not match image size {image.size}')
-    print(f'Displaying {image_path}', flush=True)
+    started = time.monotonic()
+    logging.info("Displaying %s", image_path)
     display.set_image(image)
     display.show()
-    print('Display refresh complete.', flush=True)
+    logging.info("Display refresh complete. elapsed=%.2fs", time.monotonic() - started)
 
 
 if __name__ == '__main__':
