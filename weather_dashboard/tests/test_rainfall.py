@@ -38,11 +38,11 @@ def test_remaining_hours_and_midnight():
 def test_cache_recalculates_then_expires(tmp_path):
     path = tmp_path / 'rain.json'
     with patch('rainfall.urlopen', return_value=io.BytesIO(json.dumps(PAYLOAD).encode())):
-        assert rainfall.get_peaks(path, NOW)['2026-12-25'] == 6.7
+        assert rainfall.get_hourly(path, NOW)['rain_peaks']['2026-12-25'] == 6.7
     with patch('rainfall.urlopen', side_effect=TimeoutError):
-        assert rainfall.get_peaks(path, NOW + timedelta(hours=1))['2026-12-25'] == 4
-        assert rainfall.get_peaks(path, NOW + timedelta(hours=6)) == {}
-        assert rainfall.get_peaks(path, NOW - timedelta(hours=1)) == {}
+        assert rainfall.get_hourly(path, NOW + timedelta(hours=1))['rain_peaks']['2026-12-25'] == 4
+        assert rainfall.get_hourly(path, NOW + timedelta(hours=6)) == {}
+        assert rainfall.get_hourly(path, NOW - timedelta(hours=1)) == {}
 
 
 @pytest.mark.parametrize('bad', [None, '1.5', -1, float('nan'), float('inf')])
@@ -51,7 +51,7 @@ def test_unusable_data_preserves_cache(tmp_path, bad):
     path.write_text('original')
     payload = dict(PAYLOAD, hourly={'time': ['2026-12-25T16:00'], 'rain': [bad]})
     with patch('rainfall.urlopen', return_value=io.BytesIO(json.dumps(payload).encode())):
-        assert rainfall.get_peaks(path, NOW) == {}
+        assert rainfall.get_hourly(path, NOW) == {}
     assert path.read_text() == 'original'
 
 
@@ -85,3 +85,42 @@ def test_original_icon_fallback(tmp_path):
 def test_english_forecast(icon, description, peak, expected):
     from renderer import english_forecast
     assert english_forecast(icon, description, peak) == expected
+
+
+def test_full_day_temperatures_and_remaining_rain_share_one_request(tmp_path):
+    start = NOW.replace(hour=0, minute=0)
+    payload = {
+        'utc_offset_seconds': 32400,
+        'hourly_units': {'temperature_2m': '°C', 'rain': 'mm'},
+        'hourly': {
+            'time': [(start + timedelta(hours=i)).isoformat() for i in range(48)],
+            'temperature_2m': [7.2] + [6] * 22 + [4.4] + [-2] + [8] * 23,
+            'rain': [30] + [0] * 22 + [2] + [5] + [0] * 23,
+        },
+    }
+    path = tmp_path / 'hourly.json'
+    with patch('rainfall.urlopen', return_value=io.BytesIO(json.dumps(payload).encode())) as fetch:
+        result = rainfall.get_hourly(path, NOW)
+        fetch.assert_called_once()
+    assert result['temperature_ranges'] == {
+        '2026-12-25': {'high': 7.2, 'low': 4.4},
+        '2026-12-26': {'high': 8, 'low': -2},
+    }
+    assert result['rain_peaks']['2026-12-25'] == 5
+    with patch('rainfall.urlopen', side_effect=TimeoutError):
+        assert rainfall.get_hourly(path, NOW) == result
+    payload['hourly']['temperature_2m'][2] = None
+    assert '2026-12-25' not in rainfall.temperature_ranges(payload, NOW)
+    assert '2026-12-26' in rainfall.temperature_ranges(payload, NOW)
+
+
+def test_temperature_source_and_inverted_fallback():
+    from renderer import display_days
+    key = NOW.date().isoformat()
+    data = {'days': {key: {'high': 6, 'low': 9}, '2026-12-26': {'low': 3, 'high': 8}}}
+    fallback = display_days(data, NOW)
+    assert fallback[key] == {'high': None, 'low': None}
+    assert fallback['2026-12-26'] == {'low': 3, 'high': 8}
+    data['temperature_ranges'] = {key: {'high': 7, 'low': 4}}
+    assert display_days(data, NOW)[key] == {'high': 7, 'low': 4}
+    assert data['days'][key] == {'high': 6, 'low': 9}

@@ -157,9 +157,27 @@ def draw_forecast(draw, typography, draw_icon, days, data, now, icons):
     text(boxes['forecast_rain_label'], '降水 / Rain', 'forecast_rain_label', color='secondary')
 
 
+def display_days(data, now):
+    source = normalize(data['forecast']) if 'forecast' in data else data.get('days', {})
+    days = {key: dict(day) for key, day in source.items()}
+    today = days.setdefault(now.date().isoformat(), {})
+    retained = data.get('retained_today') or {}
+    if retained.get('date') == now.date().isoformat():
+        for key in ('high', 'low'):
+            if today.get(key) is None and number(retained.get(key)) is not None:
+                today[key] = retained[key]
+    for key, day in days.items():
+        day.update(data.get('temperature_ranges', {}).get(key, {}))
+        high, low = number(day.get('high')), number(day.get('low'))
+        if high is not None and low is not None and high < low:
+            logging.warning('Inconsistent temperature range for %s, hiding both values', key)
+            day['high'] = day['low'] = None
+    return days
+
+
 def render(config, base, data, now):
-    days = normalize(data['forecast']) if 'forecast' in data else data.get('days', {})
-    today = dict(days.get(now.date().isoformat(), {}))
+    days = display_days(data, now)
+    today = days[now.date().isoformat()]
     ja, en, current_icon = condition(today.get('code'))
     image, overrides = load_background(config, base, current_icon, ja)
     if overrides:
@@ -174,11 +192,6 @@ def render(config, base, data, now):
     weekday = now.weekday()
     put('date_ja', f'{now.month}月{now.day}日（{KANJI[weekday]}）', 'date_ja', align='right')
     put('date_en', f'{DAYS[weekday]} {now.day:02} {MONTHS[now.month-1]}', 'date_en', 'en', 'right')
-    retained = data.get('retained_today') or {}
-    if retained.get('date') == now.date().isoformat():
-        for key in ('high', 'low'):
-            if today.get(key) is None and number(retained.get(key)) is not None:
-                today[key] = retained[key]
     peak = data.get('rain_peaks', {}).get(now.date().isoformat())
     en = english_forecast(current_icon, en, peak)
     draw_current_icon(paint_icon, icons, typography.boxes, current_icon, data, now, ja, peak)

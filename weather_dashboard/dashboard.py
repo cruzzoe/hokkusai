@@ -56,7 +56,7 @@ def main():
         data['holidays'] = holidays.get_holidays(holiday_path, now, atomic)
         if config.get('rain_cache'):
             rain_path = resolve_path(base, config['rain_cache'])
-            data['rain_peaks'] = rainfall.get_peaks(rain_path, datetime.now(JST))
+            data.update(rainfall.get_hourly(rain_path, datetime.now(JST)))
     if not args.date:
         # Network requests can take time; compare freshness against render time.
         now = datetime.now(JST)

@@ -45,7 +45,7 @@ The command-line entry point remains `dashboard.py`.
 | --- | --- |
 | Forecast | [JMA Tokyo JSON](https://www.jma.go.jp/bosai/forecast/data/forecast/130000.json), regional area 130010 and reference station 44132. The main weather icon and description describe today’s forecast. |
 | Current temperature | JMA AMeDAS station 44132 in Tokyo. The renderer hides observations aged two hours or more and future timestamps. |
-| Daily high and low | Today’s last available forecast values are retained across refreshes for the same Tokyo calendar day. |
+| Daily high and low | Each of the five days uses the highest and lowest of 24 hourly Setagaya model temperatures (00:00 through 23:00 JST), including past hours today. These are model estimates. Incomplete days fall back to JMA values, with inverted pairs shown as dashes. |
 | Rain | Largest available six-hour probability, falling back to JMA’s weekly daily probability. |
 | Sunrise and sunset | Astral calculates both locally for central Setagaya (35.6466° N, 139.6532° E) using the Tokyo render date, even on forecast cache fallback. Sample previews use the times in the sample file. |
 
@@ -111,6 +111,6 @@ The percentage still comes from JMA's regional forecast. For forecasts that ment
 
 The [Open-Meteo JMA endpoint](https://open-meteo.com/en/docs/jma-api) supplies the hourly amounts. Today's peak includes the current hour and excludes completed hours. Future days use the full Tokyo calendar day. The midnight reading belongs to the previous hour. Longer-range hourly estimates can be interpolated. The moon still replaces today's weather icon after sunset.
 
-The optional request has a six-second socket timeout. On failure the renderer uses a separate rain cache less than six hours old and recalculates the remaining peak. Zero or unavailable local rainfall leaves the original JMA icon intact. Remove `rain_cache` from the configuration to disable the extra request. Offline samples can supply a `rain_peaks` mapping from ISO dates to peak millimetres per hour.
+The optional request has a six-second socket timeout. On failure the renderer uses a shared hourly rain and temperature cache less than six hours old and recalculates the remaining peak. Zero or unavailable local rainfall leaves the original JMA icon intact. Remove `rain_cache` from the configuration to disable both hourly features. Offline samples can supply a `rain_peaks` mapping from ISO dates to peak millimetres per hour.
 
 The English forecast line uses the same peak bands for rain, sun with rain and cloud with rain. JMA thunder, mixed snow and explicit heavy rain descriptions take priority. Japanese wording remains unchanged.
