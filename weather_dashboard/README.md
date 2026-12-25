@@ -112,3 +112,5 @@ The percentage still comes from JMA's regional forecast. For forecasts that ment
 The [Open-Meteo JMA endpoint](https://open-meteo.com/en/docs/jma-api) supplies the hourly amounts. Today's peak includes the current hour and excludes completed hours. Future days use the full Tokyo calendar day. The midnight reading belongs to the previous hour. Longer-range hourly estimates can be interpolated. The moon still replaces today's weather icon after sunset.
 
 The optional request has a six-second socket timeout. On failure the renderer uses a separate rain cache less than six hours old and recalculates the remaining peak. Zero or unavailable local rainfall leaves the original JMA icon intact. Remove `rain_cache` from the configuration to disable the extra request. Offline samples can supply a `rain_peaks` mapping from ISO dates to peak millimetres per hour.
+
+The English forecast line uses the same peak bands for rain, sun with rain and cloud with rain. JMA thunder, mixed snow and explicit heavy rain descriptions take priority. Japanese wording remains unchanged.

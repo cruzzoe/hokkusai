@@ -69,3 +69,19 @@ def test_original_icon_fallback(tmp_path):
     assert rain_icon(ICONS, 'thunderstorm_ukiyoe', '雪で雷を伴う', 17) is None
     assert rain_icon(ICONS, 'rain', '雨', None) is None
     assert rain_icon(tmp_path, 'rain', '雨', 17) is None
+
+
+@pytest.mark.parametrize('icon,description,peak,expected', [
+    ('rain', 'Rain', 0.5, 'Light Rain'),
+    ('cloud_rain_combined', 'Cloud and rain', 2.5, 'Moderate Rain'),
+    ('sun_rain_combined', 'Sun and rain', 10, 'Heavy Rain'),
+    ('rain', 'Rain', None, 'Rain'),
+    ('cloud_rain_combined', 'Cloud and rain', 0, 'Cloud and rain'),
+    ('heavy_rain_ukiyoe', 'Heavy rain', 1, 'Heavy Rain'),
+    ('thunderstorm_ukiyoe', 'Thunderstorms possible', 5, 'Thunderstorms possible'),
+    ('rain_snow_combined', 'Rain and snow', 5, 'Rain and snow'),
+    ('sunny', 'Sunny', 2, 'Sunny'),
+])
+def test_english_forecast(icon, description, peak, expected):
+    from renderer import english_forecast
+    assert english_forecast(icon, description, peak) == expected

@@ -7,7 +7,7 @@ from functools import partial
 from PIL import Image, ImageDraw
 
 import moon_phase
-from rain_icons import rain_icon
+from rain_icons import intensity, rain_icon
 from dashboard_config import resolve_path
 from freshness import update_status
 from typography import Typography
@@ -88,7 +88,17 @@ def draw_icon(overlay, icons, icon, bounds, max_size=None, image_override=None):
         overlay.alpha_composite(im, (int((bounds[0]+bounds[2]-im.width)/2), int((bounds[1]+bounds[3]-im.height)/2)))
 
 
-def draw_current_icon(draw_icon, icons, boxes, current_icon, data, now, description):
+def english_forecast(icon, description, peak):
+    # Keep thunder, snow and explicit JMA heavy rain in the forecast.
+    if icon == 'heavy_rain_ukiyoe':
+        return 'Heavy Rain'
+    level = intensity(peak)
+    if level and icon in ('rain', 'cloud_rain_combined', 'sun_rain_combined'):
+        return level.title() + ' Rain'
+    return description
+
+
+def draw_current_icon(draw_icon, icons, boxes, current_icon, data, now, description, peak):
     if after_sunset(data.get('solar'), now):
         try:
             frame = icons / 'moon_night_frame.png'
@@ -98,7 +108,6 @@ def draw_current_icon(draw_icon, icons, boxes, current_icon, data, now, descript
             logging.exception('Moon phase unavailable; using the default moon icon')
             draw_icon('moon_stars', boxes['current_icon'])
     else:
-        peak = data.get('rain_peaks', {}).get(now.date().isoformat())
         variant = rain_icon(icons, current_icon, description, peak)
         draw_icon(current_icon, boxes['current_icon'], image_override=variant)
 
@@ -170,7 +179,9 @@ def render(config, base, data, now):
         for key in ('high', 'low'):
             if today.get(key) is None and number(retained.get(key)) is not None:
                 today[key] = retained[key]
-    draw_current_icon(paint_icon, icons, typography.boxes, current_icon, data, now, ja)
+    peak = data.get('rain_peaks', {}).get(now.date().isoformat())
+    en = english_forecast(current_icon, en, peak)
+    draw_current_icon(paint_icon, icons, typography.boxes, current_icon, data, now, ja, peak)
     observed = data.get('temperature')
     if data.get('observation_at'):
         try:
