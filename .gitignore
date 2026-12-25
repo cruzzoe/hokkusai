@@ -7,3 +7,4 @@ weather_dashboard/sample-preview.png
 weather_dashboard/weather-cache.json
 weather_dashboard/holiday-cache.json
 weather_dashboard/cron.log*
+weather_dashboard/rain-cache.json

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-FILES = [':(glob)weather_dashboard/*.py', ':(exclude)weather_dashboard/*icons.py', 'weather_dashboard/run.sh',
+FILES = [':(glob)weather_dashboard/*.py', ':(exclude)weather_dashboard/make_icons.py', ':(exclude)weather_dashboard/prepare_icons.py', 'weather_dashboard/run.sh',
          'weather_dashboard/config.yaml', 'weather_dashboard/sample.json',
          'weather_dashboard/jma_codes.json', 'weather_dashboard/icons/*.png',
          'static/pine_fuji.png', 'static/template.png', 'static/red_fuji_template_v3.png']

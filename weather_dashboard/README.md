@@ -104,3 +104,11 @@ grep -nE 'now = datetime.now|image = render' dashboard.py
 - **Screen differs from the PNG** — Look for `Displaying` and `Display refresh complete.` Check for a competing slideshow, a skipped job or a display error. The display script requires an 800 × 480 PNG and a matching detected display.
 
 The forecast cache and PNG are each replaced atomically. A newer cache alone cannot confirm that the display refreshed. Check rotated logs if the relevant run has already rolled out of `cron.log`.
+
+## Reading rainfall intensity
+
+The percentage still comes from JMA's regional forecast. For forecasts that mention rain, the strokes under the cloud show the highest predicted hourly rain amount near Setagaya. Three short strokes mean light (under 2.5 mm), six mean moderate (2.5 to under 10 mm), and ten mean heavy (10 mm or more). These are display categories. The daily peak can hide shorter bursts.
+
+The [Open-Meteo JMA endpoint](https://open-meteo.com/en/docs/jma-api) supplies the hourly amounts. Today's peak includes the current hour and excludes completed hours. Future days use the full Tokyo calendar day. The midnight reading belongs to the previous hour. Longer-range hourly estimates can be interpolated. The moon still replaces today's weather icon after sunset.
+
+The optional request has a six-second socket timeout. On failure the renderer uses a separate rain cache less than six hours old and recalculates the remaining peak. Zero or unavailable local rainfall leaves the original JMA icon intact. Remove `rain_cache` from the configuration to disable the extra request. Offline samples can supply a `rain_peaks` mapping from ISO dates to peak millimetres per hour.

@@ -7,6 +7,7 @@ from functools import partial
 from PIL import Image, ImageDraw
 
 import moon_phase
+from rain_icons import rain_icon
 from dashboard_config import resolve_path
 from freshness import update_status
 from typography import Typography
@@ -87,7 +88,7 @@ def draw_icon(overlay, icons, icon, bounds, max_size=None, image_override=None):
         overlay.alpha_composite(im, (int((bounds[0]+bounds[2]-im.width)/2), int((bounds[1]+bounds[3]-im.height)/2)))
 
 
-def draw_current_icon(draw_icon, icons, boxes, current_icon, data, now):
+def draw_current_icon(draw_icon, icons, boxes, current_icon, data, now, description):
     if after_sunset(data.get('solar'), now):
         try:
             frame = icons / 'moon_night_frame.png'
@@ -97,7 +98,9 @@ def draw_current_icon(draw_icon, icons, boxes, current_icon, data, now):
             logging.exception('Moon phase unavailable; using the default moon icon')
             draw_icon('moon_stars', boxes['current_icon'])
     else:
-        draw_icon(current_icon, boxes['current_icon'])
+        peak = data.get('rain_peaks', {}).get(now.date().isoformat())
+        variant = rain_icon(icons, current_icon, description, peak)
+        draw_icon(current_icon, boxes['current_icon'], image_override=variant)
 
 
 def draw_solar_times(text, boxes, data, now):
@@ -117,7 +120,8 @@ def draw_solar_times(text, boxes, data, now):
         text([middle + 3, y0, x1, y1], value, 'solar_time', 'en', 'left')
 
 
-def draw_forecast(draw, typography, draw_icon, days, holidays, now):
+def draw_forecast(draw, typography, draw_icon, days, data, now, icons):
+    holidays = data.get("holidays", {})
     boxes = typography.boxes
     colors = typography.colors
     text = typography.text
@@ -135,8 +139,10 @@ def draw_forecast(draw, typography, draw_icon, days, holidays, now):
             seal = [round(center + 32), box[1] + 1, round(center + 67), box[1] + 21]
             draw.rounded_rectangle(seal, radius=3, fill=colors['warning'])
             text([seal[0] + 2, seal[1] + 1, seal[2] - 2, seal[3] - 1], '休日', 'holiday', color='seal_text')
-        _, _, icon = condition(day.get('code'))
-        draw_icon(icon, slot('icon'), typography.sizes['icon'])
+        description, _, icon = condition(day.get('code'))
+        peak = data.get('rain_peaks', {}).get(date.isoformat())
+        variant = rain_icon(icons, icon, description, peak)
+        draw_icon(icon, slot('icon'), typography.sizes['icon'], image_override=variant)
         text(slot('temperature'), f"{temp(day.get('high'))} / {temp(day.get('low'))}", 'forecast_temperature', 'en')
         text(slot('rain_ja'), rain(day.get('rain')), 'rain_ja', 'en', color='secondary')
     text(boxes['forecast_rain_label'], '降水 / Rain', 'forecast_rain_label', color='secondary')
@@ -164,7 +170,7 @@ def render(config, base, data, now):
         for key in ('high', 'low'):
             if today.get(key) is None and number(retained.get(key)) is not None:
                 today[key] = retained[key]
-    draw_current_icon(paint_icon, icons, typography.boxes, current_icon, data, now)
+    draw_current_icon(paint_icon, icons, typography.boxes, current_icon, data, now, ja)
     observed = data.get('temperature')
     if data.get('observation_at'):
         try:
@@ -179,7 +185,7 @@ def render(config, base, data, now):
     for name, val, label, eng in [('high', temp(today.get('high')), '最高', 'High'), ('low', temp(today.get('low')), '最低', 'Low'), ('rain', rain(today.get('rain')), '降水確率', 'Rain')]:
         col = 'secondary' if name == 'rain' else 'primary'
         put('today_'+name+'_ja', f'{label} {eng} {val}', 'today_ja', color=col)
-    draw_forecast(draw, typography, paint_icon, days, data.get('holidays', {}), now)
+    draw_forecast(draw, typography, paint_icon, days, data, now, icons)
     updated = data.get('retrieved_at')
     stamp, stale = update_status(updated, now, config.get('stale_after_hours', 3))
     put('footer_en', ('STALE ' if stale else 'Updated ') + stamp, 'footer', 'en', color='warning' if stale else 'primary')

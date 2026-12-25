@@ -14,6 +14,7 @@ background_layouts:
     forecast_rain_label: [80, 438, 220, 455]
 output: dashboard.png
 cache: weather-cache.json
+rain_cache: rain-cache.json
 holiday_cache: holiday-cache.json
 icons: icons
 fonts:
