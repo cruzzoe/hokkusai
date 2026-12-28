@@ -1,0 +1,17 @@
+[Unit]
+Description=Hokusai Inky display and MQTT controller
+After=local-fs.target
+Conflicts=hokkusai-slideshow.service
+
+[Service]
+User=cruz
+WorkingDirectory=/home/cruz/display_controller
+EnvironmentFile=-/home/cruz/.config/hokkusai-mqtt.env
+ExecStart=/home/cruz/.virtualenvs/pimoroni/bin/python -u controller.py
+Restart=always
+RestartSec=10
+TimeoutStopSec=150
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

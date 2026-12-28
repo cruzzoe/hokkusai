@@ -48,6 +48,6 @@ The optional [systemd unit](hokkusai-slideshow.service) expects user `cruz` and 
 
 ## Artwork
 
-`download_hokusai.py` downloads originals from Wikimedia Commons. The separate `upload_hokusai.sh` script copies existing `resized_600x400/*.jpg` files to the remote slideshow directory. Pass an SSH alias as the first argument or set `HOKKUSAI_HOST`. The default is `cruz@einky.local`. Dashboard deployment requires the project files and artwork described in the dashboard guide.
+`download_hokusai.py` downloads originals from Wikimedia Commons. The separate `upload_hokusai.sh` script uses ImageMagick 7 (`magick`) to fit `gpt_images/*.png` onto 800 × 480 white canvases and upload JPEGs to the remote slideshow directory. It leaves other remote images in place. Pass an SSH alias as the first argument or set `HOKKUSAI_HOST`. The default is `cruz@einky.local`. Dashboard deployment requires the project files and artwork described in the dashboard guide.
 
 See the [Wi-Fi watchdog guide](watchdog/README.md) for optional connectivity monitoring and recovery on the display Pi.

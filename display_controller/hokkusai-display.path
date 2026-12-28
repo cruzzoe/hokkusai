@@ -1,0 +1,8 @@
+[Unit]
+Description=Start Hokusai controller when MQTT credentials are available
+
+[Path]
+PathExists=/home/cruz/.config/hokkusai-mqtt.env
+
+[Install]
+WantedBy=multi-user.target
